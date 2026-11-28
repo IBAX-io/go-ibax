@@ -106,6 +106,10 @@ func rollbackBlock(dbTx *sqldb.DbTransaction, block *block.Block) error {
 	if err != nil {
 		return err
 	}
+	notes, err := sqldb.ReadBlockNotifications(dbTx, recordRows(records))
+	if err != nil {
+		return err
+	}
 	if err := rollbackTransaction(records, len(block.Transactions), dbTx, logger); err != nil {
 		return err
 	}
@@ -132,6 +136,10 @@ func rollbackBlock(dbTx *sqldb.DbTransaction, block *block.Block) error {
 		}
 	}
 
+	if err = notes.CountRollback(dbTx); err != nil {
+		logger.WithFields(log.Fields{"type": consts.DBError, "error": err}).Error("counting the notifications of the rollback")
+		return err
+	}
 	if err = deleteBlockRecords(block.Header.BlockId, dbTx, logger); err != nil {
 		return err
 	}
@@ -148,4 +156,15 @@ func rollbackBlock(dbTx *sqldb.DbTransaction, block *block.Block) error {
 	}
 
 	return nil
+}
+
+// recordRows are the rollback records of the block as notification counting reads them
+func recordRows(records blockRecords) []sqldb.RowRecord {
+	var rows []sqldb.RowRecord
+	for _, list := range records {
+		for _, r := range list {
+			rows = append(rows, sqldb.RowRecord{Table: r["table_name"], TableID: r["table_id"], Data: r["data"]})
+		}
+	}
+	return rows
 }

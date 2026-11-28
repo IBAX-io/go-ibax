@@ -371,7 +371,19 @@ func (b *Block) AfterPlayTxs(dbTx *sqldb.DbTransaction, written afterWritten) er
 	if b.rollbacksHash, err = rollbacksHash(b.Header.BlockId, append(written.hashes, hashes...), outputs); err != nil {
 		return errors.Wrap(err, "rollbacks hash")
 	}
+	if err = sqldb.CountBlockNotifications(dbTx, rowRecords(b.AfterTxs.Rts)); err != nil {
+		return errors.Wrap(err, "notification counts")
+	}
 	return b.writeAfters(dbTx, written, outputs, syspar.GetHistoryBlocks())
+}
+
+// rowRecords are the rollback records of the block as notification counting reads them
+func rowRecords(rts []*types.RollbackTx) []sqldb.RowRecord {
+	records := make([]sqldb.RowRecord, len(rts))
+	for i, rt := range rts {
+		records[i] = sqldb.RowRecord{Table: rt.NameTable, TableID: rt.TableId, Data: rt.Data}
+	}
+	return records
 }
 
 // writeAfters writes the records of the transactions of the block the writer did not write, the
