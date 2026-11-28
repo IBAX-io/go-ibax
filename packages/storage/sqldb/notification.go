@@ -54,11 +54,12 @@ type NotificationsCount struct {
 	Count       int64  `gorm:"count"`
 }
 
-// notificationsCountSQL reads the counts of notification_counts, which a trigger keeps with
-// 1_notifications (migration.NotificationCountsSQL): for every account its open notifications of
-// type 1, and for every role it takes part in, in the ecosystem, the open notifications of type 2
-// to the role that no account processes or that the account processes. It costs a few index
-// lookups per account and role, whatever the number of notifications.
+// notificationsCountSQL reads the counts of notification_counts, which the node keeps with
+// 1_notifications at the end of every block and of its rollback (CountBlockNotifications): for
+// every account its open notifications of type 1, and for every role it takes part in, in the
+// ecosystem, the open notifications of type 2 to the role that no account processes or that the
+// account processes. It costs a few index lookups per account and role, whatever the number of
+// notifications.
 const notificationsCountSQL = `SELECT k.id AS recipient_id, k.account, '0' AS role_id, coalesce(c.count, 0) AS count
 FROM "1_keys" k
 LEFT JOIN notification_counts c ON c.ecosystem = k.ecosystem AND c.kind = 1 AND c.role_id = '0' AND c.account = k.account
