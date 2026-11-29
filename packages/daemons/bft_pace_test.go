@@ -106,3 +106,19 @@ func TestBftExecutorCapacity(t *testing.T) {
 	require.Equal(t, count+2, m.GetHistogram().GetSampleCount())
 	require.Equal(t, sum+1500+1500*bftPaceDrain, m.GetHistogram().GetSampleSum())
 }
+
+// The rate of the executor is that of its last bftRateWindow blocks, their transactions over their
+// time: a slow block among them lowers it by its share, not to its own rate
+func TestRateWindow(t *testing.T) {
+	w := &rateWindow{}
+	require.Equal(t, 1000.0, w.add(1000, time.Second), "one block: its rate")
+	for range bftRateWindow - 2 {
+		w.add(1000, time.Second)
+	}
+	require.InDelta(t, 8000.0/9, w.add(1000, 2*time.Second), 1e-9, "a block of half the rate weighs by its time")
+	for range bftRateWindow - 1 {
+		w.add(1000, time.Second)
+	}
+	require.InDelta(t, 1000.0, w.add(1000, time.Second), 1e-9, "the slow block left the window")
+	require.InDelta(t, (7000.0+3000)/8, w.add(3000, time.Second), 1e-9, "transactions over time, not a mean of rates")
+}

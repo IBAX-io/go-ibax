@@ -297,7 +297,8 @@ var (
 	})
 
 	// BftExecRate is the transactions a second the executor of the node ran each block of at
-	// least bftRateMin transactions at, the rate it says to the validators
+	// least bftRateMin transactions at; the rate it says to the validators is that of its last
+	// blocks (daemons bftRateWindow)
 	BftExecRate = prometheus.NewHistogram(prometheus.HistogramOpts{
 		Namespace: namespace, Name: "bft_exec_rate_txs",
 		Help:    "Transactions per second the executor ran each executed block at.",

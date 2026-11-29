@@ -37,6 +37,13 @@ const (
 	// bftRateMin is the fewest transactions of a block whose execution measures the rate of the
 	// executor, and the fewest a proposer takes for its block once the rate is measured
 	bftRateMin = 100
+	// bftRateWindow is the last blocks of at least bftRateMin transactions whose execution the rate
+	// of the executor is, their transactions over their time. The time of a block varies with its
+	// transactions and the host, and a proposer sizes its block to the slowest rate of the
+	// validators (bftPace.rate): the rate of the last block alone sized the blocks to the lowest
+	// of the variations of the validators (4 validators, d4c: blocks 8–15% below the transactions
+	// the slowest executor ran a second)
+	bftRateWindow = 8
 	// bftSyncWait is how long the synchronization waits for the executor before it verifies the
 	// certificate of a height whose validators set the execution of a block before stores
 	bftSyncWait = time.Minute
@@ -58,8 +65,9 @@ type bftExecutor struct {
 	progress chan struct{}
 	// stopped is the error that stopped the executor, ErrExecHash
 	stopped error
-	// rate is the transactions a second of the last block of at least bftRateMin, zero before one
+	// rate is the transactions a second of the blocks of runs, zero before one
 	rate float64
+	runs rateWindow
 	// notify is called after each block the executor executes, with its height and the rate
 	notify func(height int64, rate float64)
 	// pace is the execution statuses of the validators
@@ -167,8 +175,8 @@ func (e *bftExecutor) step() bool {
 	e.mu.Lock()
 	e.lastEnd = time.Now()
 	if n := len(b.Transactions); n >= bftRateMin && took > 0 {
-		e.rate = float64(n) / took.Seconds()
-		metrics.BftExecRate.Observe(e.rate)
+		metrics.BftExecRate.Observe(float64(n) / took.Seconds())
+		e.rate = e.runs.add(n, took)
 	}
 	notify, rate := e.notify, e.rate
 	e.mu.Unlock()
@@ -253,6 +261,26 @@ func (e *bftExecutor) wait(ctx context.Context, height int64, deadline time.Time
 			return ctx.Err()
 		}
 	}
+}
+
+// rateWindow is the transactions and the time of the execution of the last bftRateWindow blocks
+type rateWindow struct {
+	txs  [bftRateWindow]int
+	took [bftRateWindow]time.Duration
+	next int
+}
+
+// add takes the execution of a block of txs transactions that took the time, and is the rate of
+// the blocks of the window: their transactions a second
+func (w *rateWindow) add(txs int, took time.Duration) float64 {
+	w.txs[w.next], w.took[w.next] = txs, took
+	w.next = (w.next + 1) % bftRateWindow
+	var n int
+	var t time.Duration
+	for i := range bftRateWindow {
+		n, t = n+w.txs[i], t+w.took[i]
+	}
+	return float64(n) / t.Seconds()
 }
 
 // capacity is the transactions the proposer of the key takes at most for its block after the
