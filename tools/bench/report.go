@@ -113,12 +113,13 @@ func (r *report) markdown() string {
 			b.WriteString("\n")
 		}
 		if len(s.Nodes) > 0 {
-			b.WriteString("| Node | Blocks by kind | Mean stage ms | Txs/block | Statements/tx | Tx stage µs | Tx runs parallel / early / again / ordered | Signature checks | DBLock wait / hold s | CPU cores | RSS MiB |\n")
-			b.WriteString("|---|---|---|---|---|---|---|---|---|---|---|\n")
+			b.WriteString("| Node | Blocks by kind | Mean stage ms | Txs/block | Statements/tx | Tx stage µs | Tx runs parallel / early / again / ordered | Signature checks | Pace sized / behind, txs/s | Exec txs/s, idle s | DBLock wait / hold s | CPU cores | RSS MiB |\n")
+			b.WriteString("|---|---|---|---|---|---|---|---|---|---|---|---|---|\n")
 			for _, p := range s.Nodes {
-				fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s | %.0f | %.1f / %.1f | %.2f | %.0f |\n",
+				fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s | %.0f | %.0f / %.0f, %.0f | %.0f, %.1f | %.1f / %.1f | %.2f | %.0f |\n",
 					p.Node, kv(p.Blocks, "%.0f"), kv(p.StageMs, "%.1f"), kv(p.TxsPerBlock, "%.0f"), kv(p.StatementsPerTx, "%.1f"),
-					kv(p.TxStageUs, "%.0f"), txRuns(p), p.SignVerifies, p.LockWaitS, p.LockHoldS, p.CPUCores, p.RSSMiB)
+					kv(p.TxStageUs, "%.0f"), txRuns(p), p.SignVerifies, p.PaceSized, p.PaceBehind, p.PaceRate, p.ExecRate, p.ExecIdleS,
+					p.LockWaitS, p.LockHoldS, p.CPUCores, p.RSSMiB)
 			}
 		}
 	}

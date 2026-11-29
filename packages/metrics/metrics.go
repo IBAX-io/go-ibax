@@ -69,6 +69,9 @@ const (
 // durationBuckets cover 25 µs to about 52 s
 var durationBuckets = prometheus.ExponentialBuckets(0.000025, 2, 22)
 
+// rateBuckets cover 125 to 64,000 transactions a second
+var rateBuckets = prometheus.ExponentialBuckets(125, 2, 10)
+
 // contractBuckets cover 25 µs to about 1.6 s: a run of a transaction past it is past the time of a
 // block
 var contractBuckets = prometheus.ExponentialBuckets(0.000025, 2, 17)
@@ -285,11 +288,20 @@ var (
 		Buckets: durationBuckets,
 	})
 
-	// BftPaceRate is the transactions a second a proposer of the node sized its last block to:
-	// that of the slowest executor of the validators (daemons bftPace)
-	BftPaceRate = prometheus.NewGauge(prometheus.GaugeOpts{
+	// BftPaceRate is the transactions a second each proposal of the node was sized to: that of the
+	// slowest executor of the validators (daemons bftPace)
+	BftPaceRate = prometheus.NewHistogram(prometheus.HistogramOpts{
 		Namespace: namespace, Name: "bft_pace_rate_txs",
-		Help: "Transactions per second the last proposal of the node was sized to.",
+		Help:    "Transactions per second each proposal of the node was sized to.",
+		Buckets: rateBuckets,
+	})
+
+	// BftExecRate is the transactions a second the executor of the node ran each block of at
+	// least bftRateMin transactions at, the rate it says to the validators
+	BftExecRate = prometheus.NewHistogram(prometheus.HistogramOpts{
+		Namespace: namespace, Name: "bft_exec_rate_txs",
+		Help:    "Transactions per second the executor ran each executed block at.",
+		Buckets: rateBuckets,
 	})
 
 	// BftPaceBehind is the proposals of the node made smaller because a validator was behind in
@@ -314,7 +326,7 @@ func init() {
 		BlockStage, BlockTxs, BlockStatements, TxStage, TxResults, TxRuns, TxExecutions,
 		ContractTime, ContractFuel, ContractStatements, ContractRows, ContractRuns, ContractResults, StateFallbacks, StateFlush, StateFlushRows, DBStatements, DBCache,
 		SignVerify, SignVerifyCached, TxPool, LockWait, LockHold, DaemonRun, APIRequest, TCPRequest,
-		BftDiscardedTxs, BftExecLag, BftExecIdle, BftPaceRate, BftPaceBehind, BlockDecodes,
+		BftDiscardedTxs, BftExecLag, BftExecIdle, BftExecRate, BftPaceRate, BftPaceBehind, BlockDecodes,
 	)
 }
 

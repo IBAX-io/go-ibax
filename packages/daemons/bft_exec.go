@@ -168,6 +168,7 @@ func (e *bftExecutor) step() bool {
 	e.lastEnd = time.Now()
 	if n := len(b.Transactions); n >= bftRateMin && took > 0 {
 		e.rate = float64(n) / took.Seconds()
+		metrics.BftExecRate.Observe(e.rate)
 	}
 	notify, rate := e.notify, e.rate
 	e.mu.Unlock()
@@ -265,7 +266,7 @@ func (e *bftExecutor) capacity(set bft.Validators, self []byte, committed int64)
 		return syspar.GetMaxTxCount()
 	}
 	rate, behind := e.pace.rate(set, self, own, committed, time.Now())
-	metrics.BftPaceRate.Set(rate)
+	metrics.BftPaceRate.Observe(rate)
 	if behind {
 		metrics.BftPaceBehind.Inc()
 	}

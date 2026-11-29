@@ -77,8 +77,8 @@ func TestBftPaceRate(t *testing.T) {
 }
 
 // The capacity is the pace rate for syspar.BftExecTarget, at least bftRateMin, at most
-// max_tx_block; the gauge tells the rate the proposal was sized to, the counter the proposals
-// sized down for a validator behind
+// max_tx_block; the histogram takes the rate each proposal was sized to, the counter the
+// proposals sized down for a validator behind
 func TestBftExecutorCapacity(t *testing.T) {
 	require.Equal(t, 1500, capacityOf(1500, 5000))
 	require.Equal(t, bftRateMin, capacityOf(20, 5000))
@@ -88,10 +88,13 @@ func TestBftExecutorCapacity(t *testing.T) {
 	e := testExecutor(10)
 	e.rate = 2000
 	e.pace.take(keys[2], 9, 1500, time.Now())
-	e.capacity(set, keys[0], 10)
 	m := &dto.Metric{}
 	require.NoError(t, metrics.BftPaceRate.Write(m))
-	require.Equal(t, 1500.0, m.GetGauge().GetValue())
+	count, sum := m.GetHistogram().GetSampleCount(), m.GetHistogram().GetSampleSum()
+	e.capacity(set, keys[0], 10)
+	require.NoError(t, metrics.BftPaceRate.Write(m))
+	require.Equal(t, count+1, m.GetHistogram().GetSampleCount())
+	require.Equal(t, sum+1500, m.GetHistogram().GetSampleSum())
 
 	require.NoError(t, metrics.BftPaceBehind.Write(m))
 	before := m.GetCounter().GetValue()
@@ -100,5 +103,6 @@ func TestBftExecutorCapacity(t *testing.T) {
 	require.NoError(t, metrics.BftPaceBehind.Write(m))
 	require.Equal(t, before+1, m.GetCounter().GetValue())
 	require.NoError(t, metrics.BftPaceRate.Write(m))
-	require.Equal(t, 1500*bftPaceDrain, m.GetGauge().GetValue())
+	require.Equal(t, count+2, m.GetHistogram().GetSampleCount())
+	require.Equal(t, sum+1500+1500*bftPaceDrain, m.GetHistogram().GetSampleSum())
 }

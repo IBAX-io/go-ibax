@@ -95,6 +95,16 @@ type nodeProfile struct {
 	TxRuns map[string]float64 `json:"tx_runs"`
 	// SignVerifies is the count of signature checks
 	SignVerifies float64 `json:"sign_verifies"`
+	// PaceSized is the proposals the node sized by the pace of the validators, PaceRate the mean
+	// transactions a second they were sized to, PaceBehind those of them halved because a
+	// validator was behind
+	PaceSized  float64 `json:"pace_sized"`
+	PaceRate   float64 `json:"pace_rate"`
+	PaceBehind float64 `json:"pace_behind"`
+	// ExecRate is the mean transactions a second the BFT executor ran its blocks at, the rate it
+	// said to the validators; ExecIdleS the time it was idle while a committed block waited
+	ExecRate  float64 `json:"exec_rate"`
+	ExecIdleS float64 `json:"exec_idle_s"`
 	// LockWaitS and LockHoldS are the time spent waiting for and holding DBLock
 	LockWaitS float64 `json:"dblock_wait_s"`
 	LockHoldS float64 `json:"dblock_hold_s"`
@@ -152,6 +162,19 @@ func profileOf(node string, d samples, seconds float64) nodeProfile {
 			p.SignVerifies += s.count
 		case strings.HasPrefix(key, "ibax_db_statements_total{"):
 			p.Statements[labels(key, "ibax_db_statements_total")["op"]] = s.count
+		case key == "ibax_bft_pace_rate_txs":
+			p.PaceSized = s.count
+			if s.count > 0 {
+				p.PaceRate = s.sum / s.count
+			}
+		case key == "ibax_bft_pace_behind_total":
+			p.PaceBehind = s.count
+		case key == "ibax_bft_exec_rate_txs":
+			if s.count > 0 {
+				p.ExecRate = s.sum / s.count
+			}
+		case key == "ibax_bft_exec_idle_seconds":
+			p.ExecIdleS = s.sum
 		case key == "ibax_dblock_wait_seconds":
 			p.LockWaitS = s.sum
 		case key == "ibax_dblock_hold_seconds":
