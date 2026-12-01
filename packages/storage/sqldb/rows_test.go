@@ -239,11 +239,28 @@ func FuzzCellEncode(f *testing.F) {
 			if err != nil || b == nil || string(b) != out {
 				t.Fatalf("oid %d %q: fastCell %q, bytesOf %q %v", oid, s, out, b, err)
 			}
-			if oid == pgtype.ByteaOID && hex.EncodeToString(b) != s[2:] {
+			// digits of either case, as decodeText takes them; PostgreSQL outputs lower case
+			if oid == pgtype.ByteaOID && !strings.EqualFold(hex.EncodeToString(b), s[2:]) {
 				t.Fatalf("bytea %q: hex %q", s, hex.EncodeToString(b))
 			}
 		}
 	})
+}
+
+// BenchmarkByteaCell reads the text of a public key of ML-DSA-65 (1,952 bytes) as fastCell reads
+// a bytea of a row of the state
+func BenchmarkByteaCell(b *testing.B) {
+	key := make([]byte, 1952)
+	for i := range key {
+		key[i] = byte(i*131 + i>>3)
+	}
+	s := `\x` + hex.EncodeToString(key)
+	b.SetBytes(int64(len(s)))
+	for b.Loop() {
+		if _, ok := fastCell(pgtype.ByteaOID, s); !ok {
+			b.Fatal("not fast")
+		}
+	}
 }
 
 // timestampZones are zones of time.Local with offsets of both signs, of minutes, and of seconds in

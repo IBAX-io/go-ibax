@@ -14,6 +14,7 @@ import (
 	"io"
 	"strconv"
 	"time"
+	"unsafe"
 
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -227,12 +228,7 @@ func fastCell(oid uint32, s string) (string, bool) {
 			return "false", true
 		}
 	case pgtype.ByteaOID:
-		if !byteaHex(s) {
-			return "", false
-		}
-		b := make([]byte, (len(s)-2)/2)
-		hex.Decode(b, []byte(s[2:]))
-		return string(b), true
+		return byteaHex(s)
 	case pgtype.TimestamptzOID:
 		return fastTimestamp(s, true)
 	case pgtype.TimestampOID:
@@ -371,17 +367,20 @@ func canonDecimal(s string) bool {
 	return canonInt(s[:p]) || s[:p] == "-0"
 }
 
-// byteaHex tells the text is a bytea of some bytes as PostgreSQL outputs it in hex
-func byteaHex(s string) bool {
+// byteaHex is the bytes of the text s of a bytea as PostgreSQL outputs it in hex, \x and two
+// digits a byte, as decodeText decodes it; false for other texts. hex.Decode checks the digits
+// itself and reads them in s, without a copy: a loop of comparisons of each digit ahead of it, and
+// the copies, took two and a half times its time on the digits of a public key.
+func byteaHex(s string) (string, bool) {
 	if len(s) < 4 || len(s)%2 != 0 || s[0] != '\\' || s[1] != 'x' {
-		return false
+		return "", false
 	}
-	for i := 2; i < len(s); i++ {
-		if c := s[i]; (c < '0' || c > '9') && (c < 'a' || c > 'f') {
-			return false
-		}
+	b := make([]byte, (len(s)-2)/2)
+	// hex.Decode only reads its source, and b is new and not written again
+	if _, err := hex.Decode(b, unsafe.Slice(unsafe.StringData(s[2:]), len(s)-2)); err != nil {
+		return "", false
 	}
-	return true
+	return unsafe.String(unsafe.SliceData(b), len(b)), true
 }
 
 // ScanText reads the columns of the row as ScanBytes reads them, as texts: null tells a NULL, and
