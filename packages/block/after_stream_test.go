@@ -49,7 +49,7 @@ func TestStreamWritesAllItWasGiven(t *testing.T) {
 	require.NoError(t, tx.AutoMigrate(&sqldb.LogTransaction{}))
 
 	const parts = 3
-	s := newAfterStream(sqldb.NewDbTransaction(tx))
+	s := newAfterStream(sqldb.NewDbTransaction(tx), nil)
 	afters := &types.AfterTxs{}
 	for i := range parts {
 		afters.Txs = append(afters.Txs, afterTxs(1, i*afterPartTxs, afterPartTxs)...)

@@ -15,19 +15,15 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"time"
 
 	"github.com/IBAX-io/go-ibax/packages/common/crypto"
-	"github.com/IBAX-io/go-ibax/packages/conf/syspar"
 	"github.com/IBAX-io/go-ibax/packages/consts"
-	"github.com/IBAX-io/go-ibax/packages/metrics"
 	"github.com/IBAX-io/go-ibax/packages/pbgo"
 	"github.com/IBAX-io/go-ibax/packages/smart"
 	"github.com/IBAX-io/go-ibax/packages/storage/sqldb"
 	"github.com/IBAX-io/go-ibax/packages/transaction"
 	"github.com/IBAX-io/go-ibax/packages/types"
 	"github.com/jackc/pgx/v5/pgconn"
-	log "github.com/sirupsen/logrus"
 )
 
 // The blocks of a chain of the BFT consensus are ordered before they are executed (F18 design,
@@ -212,25 +208,6 @@ func (b *Block) setHeight() int64 {
 	return b.Header.BlockId + 1
 }
 
-// finishOrdered ends, in the transaction of the block, the execution of a block of an ordered
-// chain whose transactions ran: the parameters its transactions changed, the validators set it
-// leaves and its execution hash
-func (b *Block) finishOrdered(dbTx *sqldb.DbTransaction) error {
-	if b.SysUpdate {
-		b.SysUpdate = false
-		if err := syspar.SysUpdate(dbTx); err != nil {
-			return fmt.Errorf("updating syspar: %w", err)
-		}
-	}
-	if err := b.leaveValidators(dbTx); err != nil {
-		return err
-	}
-	if err := b.storeValidators(dbTx); err != nil {
-		return err
-	}
-	return b.storeExecHash(dbTx)
-}
-
 // storeExecHash makes the execution hash of the block, which executed and took the validators set
 // it leaves, and writes it in the transaction of the block
 func (b *Block) storeExecHash(dbTx *sqldb.DbTransaction) error {
@@ -294,73 +271,19 @@ func (b *Block) writeExecuted(dbTx *sqldb.DbTransaction) error {
 // Execute executes a block of an ordered chain the chain committed, as every node does once, in
 // the order of the heights, in one database transaction: its transactions, those that fail their
 // checks discarded, the fees, the records, the validators set it leaves, its execution hash and
-// info_block. The block before it is executed. The contracts of the virtual machine, the language
-// sources and the platform parameters are as they were before it if it fails.
+// info_block (Run, then Persist). The block before it is executed. The contracts of the virtual
+// machine, the language sources and the platform parameters are as they were before it if it
+// fails.
 func (b *Block) Execute() error {
-	if !b.ordered() || b.IsGenesis() {
-		return fmt.Errorf("block %d of version %d is not executed after its order", b.Header.BlockId, b.Header.Version)
-	}
-	logger := b.GetLogger()
-	b.beginProfile()
-	defer func() { b.prof = nil }()
-	mem := takeMemState()
-	dbTx, err := sqldb.StartTransaction()
+	run, err := b.Run(nil)
 	if err != nil {
-		logger.WithFields(log.Fields{"type": consts.DBError, "error": err}).Error("starting db transaction")
 		return err
 	}
-	fail := func(err error) error {
-		dbTx.Rollback()
-		b.Notifications = nil
-		if errMem := mem.restore(); errMem != nil {
+	if err := run.Persist(); err != nil {
+		if errMem := run.Restore(); errMem != nil {
 			return errors.Join(err, errMem)
 		}
 		return err
 	}
-	// the chain agreed on the execution hash the block carries, of the block BftExecDepth before
-	// it, and on its state hash: a node whose execution differs executes no further
-	if err := b.checkExecHash(); err != nil {
-		return fail(err)
-	}
-	if err := b.checkStateHash(); err != nil {
-		return fail(err)
-	}
-	b.verifySignatures()
-	system, err := b.delayedTxs(dbTx)
-	if err != nil {
-		return fail(err)
-	}
-	// the delayed contracts due at the height run first, as transactions of the block that it
-	// does not store
-	body := b.Transactions
-	b.Transactions, b.systemTxs = append(system, body...), len(system)
-	defer func() { b.Transactions, b.systemTxs = body, 0 }()
-	if err := b.ProcessTxs(dbTx); err != nil {
-		return fail(err)
-	}
-	start := time.Now()
-	if err := b.finishOrdered(dbTx); err != nil {
-		return fail(err)
-	}
-	if err := b.writeExecuted(dbTx); err != nil {
-		return fail(err)
-	}
-	b.stage(metrics.StageInsert, start)
-	start = time.Now()
-	if err := dbTx.Commit(); err != nil {
-		return fail(err)
-	}
-	states.afterCommit(b.Header.BlockId)
-	sqldb.AnalyzeRange(b.Header.BlockId)
-	for _, reason := range b.discards {
-		metrics.BftDiscardedTxs.WithLabelValues(discardNames[reason]).Inc()
-	}
-	b.stage(metrics.StageCommit, start)
-	start = time.Now()
-	for _, q := range b.Notifications {
-		q.Send()
-	}
-	b.stage(metrics.StageNotify, start)
-	b.endProfile(dbTx)
 	return nil
 }

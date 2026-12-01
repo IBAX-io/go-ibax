@@ -420,14 +420,17 @@ func (e *stateExec) wake(cur int) {
 	}
 }
 
-// beginState begins the state of a block that is not the first
-func (b *Block) beginState(dbTx *sqldb.DbTransaction) (*stateExec, error) {
+// beginState begins the state of a block that is not the first, which reads through the state of
+// the block before while it is not committed (parent, nil for none)
+func (b *Block) beginState(dbTx *sqldb.DbTransaction, parent *sqldb.Pending) (*stateExec, error) {
 	st, err := sqldb.NewBlockState(dbTx, nil)
 	if err != nil {
 		return nil, err
 	}
+	st.SetParent(parent)
+	st.SetHeight(b.Header.BlockId)
 	st.SetOutputs(b.OutputsMap)
-	stream := newAfterStream(dbTx)
+	stream := newAfterStream(dbTx, parent)
 	limits := transaction.NewLimits(b.limitMode())
 	return &stateExec{b: b, dbTx: dbTx, st: st, limits: limits, ecoParams: b.EcoParams, stream: stream}, nil
 }

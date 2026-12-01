@@ -42,6 +42,9 @@ type blockRun struct {
 	stopped bool
 	// failedAt is the position, from 1, of the transaction that failed the block of another node
 	failedAt int
+	// parent is the block before, not yet committed, whose state the block reads through; nil for
+	// none
+	parent *sqldb.Pending
 }
 
 // beginRun begins the execution of the block
@@ -100,9 +103,15 @@ func (r *blockRun) prepare(txs []*transaction.Transaction) error {
 		db = nil
 	}
 	if len(keyIds) > 0 {
+		// PostgreSQL has the outputs before the block before, or after it once it committed: the
+		// outputs after it are those it did not spend and those it made, whichever it has
+		pending := r.parent != nil && !r.parent.Committed()
 		outputs, err := sqldb.GetTxOutputs(db, keyIds)
 		if err != nil {
 			return err
+		}
+		if pending {
+			outputs = r.parent.Outputs(outputs, keyIds)
 		}
 		if r.state != nil {
 			r.state.st.AddOutputs(outputs)
@@ -111,6 +120,9 @@ func (r *blockRun) prepare(txs []*transaction.Transaction) error {
 		}
 	}
 	if len(ecosystemIds) > 0 {
+		if err := r.parent.WaitFor("eco_params", "1_parameters", "1_ecosystems"); err != nil {
+			return err
+		}
 		ecoParams, err := sqldb.GetEcoParam(db, ecosystemIds)
 		if err != nil {
 			return err
@@ -155,7 +167,7 @@ func (r *blockRun) execute() error {
 		return err
 	}
 	if r.state == nil {
-		state, err := b.beginState(r.dbTx)
+		state, err := b.beginState(r.dbTx, r.parent)
 		if err != nil {
 			return err
 		}

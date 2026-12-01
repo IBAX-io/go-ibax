@@ -288,6 +288,21 @@ var (
 		Buckets: durationBuckets,
 	})
 
+	// BftPersistWait is the time the executor waited for the persister to commit the block before
+	// the one it ran, before it handed over its own (daemons bftExecutor)
+	BftPersistWait = prometheus.NewHistogram(prometheus.HistogramOpts{
+		Namespace: namespace, Name: "bft_persist_wait_seconds",
+		Help:    "Executor wait for the persister to commit the block before.",
+		Buckets: durationBuckets,
+	})
+
+	// BftPersistBarriers counts the reads and statements of a block that waited for the block
+	// before it to commit, by reason (sqldb state_parent.go)
+	BftPersistBarriers = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Namespace: namespace, Name: "bft_persist_barrier_total",
+		Help: "Reads and statements of a block that waited for the block before to commit, by reason.",
+	}, []string{"reason"})
+
 	// BftPaceRate is the transactions a second each proposal of the node was sized to: that of the
 	// slowest executor of the validators (daemons bftPace)
 	BftPaceRate = prometheus.NewHistogram(prometheus.HistogramOpts{
@@ -327,7 +342,7 @@ func init() {
 		BlockStage, BlockTxs, BlockStatements, TxStage, TxResults, TxRuns, TxExecutions,
 		ContractTime, ContractFuel, ContractStatements, ContractRows, ContractRuns, ContractResults, StateFallbacks, StateFlush, StateFlushRows, DBStatements, DBCache,
 		SignVerify, SignVerifyCached, TxPool, LockWait, LockHold, DaemonRun, APIRequest, TCPRequest,
-		BftDiscardedTxs, BftExecLag, BftExecIdle, BftExecRate, BftPaceRate, BftPaceBehind, BlockDecodes,
+		BftDiscardedTxs, BftExecLag, BftExecIdle, BftPersistWait, BftPersistBarriers, BftExecRate, BftPaceRate, BftPaceBehind, BlockDecodes,
 	)
 }
 

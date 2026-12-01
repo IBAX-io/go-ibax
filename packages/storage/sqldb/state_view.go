@@ -341,7 +341,7 @@ func (v *TxView) inPG(ctx context.Context, c *stateConn, p *stmt, query string, 
 			}
 		}
 		st.mu.RUnlock()
-		if all && len(v.order) > 0 {
+		if all && len(v.order) > 0 || clean && st.parentTouches(states, all) {
 			clean = false
 		}
 		if !clean {
@@ -369,6 +369,9 @@ func (v *TxView) inPG(ctx context.Context, c *stateConn, p *stmt, query string, 
 		// is written
 		if c.inTx {
 			c.ddl = true
+		}
+		if err := st.barrier("statement"); err != nil {
+			return nil, nil, err
 		}
 		return v.pgRun(ctx, c, query, args, isQuery)
 	}
@@ -428,6 +431,12 @@ func (v *TxView) inPG(ctx context.Context, c *stateConn, p *stmt, query string, 
 		}
 	}
 	st.fallback("order: statement in PostgreSQL")
+	if write != "" {
+		reads = append(slices.Clip(reads), write)
+	}
+	if err := st.parentBarrier("statement", reads, all); err != nil {
+		return nil, nil, err
+	}
 	return v.pgRun(ctx, c, query, args, isQuery)
 }
 
@@ -455,7 +464,8 @@ func (v *TxView) cleanRun(ctx context.Context, c *stateConn, query string, args 
 
 // pgRun runs a statement in PostgreSQL on the connection. A view run in order first makes there
 // the savepoints it has in memory only: a statement that fails in PostgreSQL aborts the
-// transaction of the block, which only a rollback to a savepoint of PostgreSQL clears
+// transaction of the block, which only a rollback to a savepoint of PostgreSQL clears. A statement
+// on tables the parent touched waits for it before (parentBarrier).
 func (v *TxView) pgRun(ctx context.Context, c *stateConn, query string, args []driver.NamedValue, isQuery bool) (driver.Rows, driver.Result, error) {
 	if v.ordered {
 		if err := v.marksToPG(ctx, c); err != nil {
@@ -810,17 +820,12 @@ func (v *TxView) point(ctx context.Context, c *stateConn, ts *tableState, cond *
 		v, _ := eq.get(m.colIndex(col))
 		params[i] = v
 	}
-	r, ok := ts.base.get(j, key)
+	r, ok := ts.parentKey(j, key)
 	if !ok {
-		base, err := fetchRows(ctx, c, selectAll(m, cols), params)
-		if err != nil {
+		var err error
+		if r, err = ts.baseKey(ctx, c, j, key, selectAll(m, cols), params); err != nil {
 			return nil, err
 		}
-		r = nil
-		if len(base) > 0 {
-			r = base[0]
-		}
-		ts.base.put(j, key, r)
 	}
 	if r == nil {
 		return nil, nil
@@ -888,6 +893,28 @@ func (v *TxView) merge(ctx context.Context, c *stateConn, ts *tableState, prog *
 		}
 	}
 	v.read(ts, seq, cond)
+	pt := ts.parent
+	if pt != nil {
+		// PostgreSQL has the rows the parent changed as they were before it, or after it once
+		// it committed: either may hold the condition, and the parent has them as they are
+		pt.rows.each(func(pk string, rc *rowChange) bool {
+			if rc.base != nil && cond.matches(rc.base) || rc.row != nil && cond.matches(rc.row) {
+				extra++
+			}
+			if vt != nil {
+				if _, mine := vt.rows[pk]; mine {
+					return true
+				}
+			}
+			if _, changed := ts.rows.load(pk); changed {
+				return true
+			}
+			if rc.row != nil && cond.matches(rc.row) {
+				rows = append(rows, rc.row)
+			}
+			return true
+		})
+	}
 
 	key, keep, values, ok := prog.scan.read(args, limit, offset, extra)
 	if !ok {
@@ -915,6 +942,11 @@ func (v *TxView) merge(ctx context.Context, c *stateConn, ts *tableState, prog *
 		}
 		if _, changed := ts.rows.load(pk); changed {
 			continue
+		}
+		if pt != nil {
+			if _, changed := pt.rows.load(pk); changed {
+				continue
+			}
 		}
 		rows = append(rows, r)
 	}
@@ -988,20 +1020,16 @@ func (v *TxView) taken(ctx context.Context, c *stateConn, ts *tableState, ix int
 	if isPK {
 		bj = -1
 	}
-	r, ok := ts.base.get(bj, key)
+	r, ok := ts.parentKey(bj, key)
 	if !ok {
 		params := make([]any, len(cols))
 		for i, col := range cols {
 			params[i] = row[m.colIndex(col)]
 		}
-		base, err := fetchRows(ctx, c, selectAll(m, cols), params)
-		if err != nil {
+		var err error
+		if r, err = ts.baseKey(ctx, c, bj, key, selectAll(m, cols), params); err != nil {
 			return false, err
 		}
-		if len(base) > 0 {
-			r = base[0]
-		}
-		ts.base.put(bj, key, r)
 	}
 	if r == nil {
 		return false, nil

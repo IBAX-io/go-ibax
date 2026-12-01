@@ -270,6 +270,11 @@ type BlockState struct {
 	sharedCount atomic.Int64
 	// readers are the readers of the block the commits wake, nil when the block keeps none
 	readers atomic.Pointer[readerIndex]
+	// parent is the state of the block before, which has not committed, nil for none: the state
+	// reads through it what PostgreSQL does not have yet (state_parent.go)
+	parent *Pending
+	// height is the height of the block, which the outputs it makes carry, under utxoMu
+	height int64
 }
 
 // txSlot is a transaction of the block: the contract it runs, and the ids it took by table in its
@@ -302,6 +307,9 @@ type tableState struct {
 	idCol                      int
 	// base are the rows of PostgreSQL the block read by a key
 	base baseRows
+	// parent is the state of the table in the parent, which changed it and has not committed:
+	// the rows of PostgreSQL the parent changed are those of the parent
+	parent *tableState
 }
 
 // rowChange is a row the state changed: the row when the block began, nil for none, and the
@@ -440,8 +448,16 @@ func (st *BlockState) table(ctx context.Context, c *stateConn, m *tableMeta) (*t
 		ts.uniqIx = append(ts.uniqIx, i)
 	}
 	ts.resetKeys()
+	if st.parentWait(m) {
+		if err := st.barrier("table"); err != nil {
+			return nil, err
+		}
+	}
+	if st.parent != nil && !st.parent.Committed() {
+		ts.parent = st.parentTable(m)
+	}
 	if ts.hasID && !pg {
-		if err := ts.loadMax(ctx, c); err != nil {
+		if err := ts.loadMax(ctx, c, st); err != nil {
 			return nil, err
 		}
 	}
@@ -549,8 +565,17 @@ func (ts *tableState) rowID(r stateRow) (int64, bool) {
 	return id, err == nil
 }
 
-// loadMax reads the highest id of the table when the block began
-func (ts *tableState) loadMax(ctx context.Context, c *stateConn) error {
+// loadMax reads the highest id of the table when the block began: that of the parent for a table
+// it changed, once it knows it
+func (ts *tableState) loadMax(ctx context.Context, c *stateConn, st *BlockState) error {
+	if pt := ts.parent; pt != nil {
+		if pt.hasID && pt.maxLoaded && pt.maxKnown {
+			return ts.setBaseMax(pt.max)
+		}
+		if err := st.barrier("max_id"); err != nil {
+			return err
+		}
+	}
 	order := `"id" DESC`
 	if t, ok := migration.PartitionedTableOf(ts.meta.name); ok && t.IDByKey {
 		// the table has no index of the id: the highest is that of the highest key
@@ -782,8 +807,14 @@ func (st *BlockState) apply(v *TxView, touches *[]touch) {
 }
 
 // toPG writes what the state has of the tables to PostgreSQL, where the tables then are. The
-// caller holds no lock; it runs in the order of the block.
+// caller holds no lock; it runs in the order of the block. Tables the block before touched it
+// writes once that block committed: PostgreSQL then has the rows of the block before, which the
+// reads of the tables there see, and the block takes no lock of a row the end of the block before
+// writes.
 func (st *BlockState) toPG(names []string, all bool) error {
+	if err := st.parentBarrier("to_pg", names, all); err != nil {
+		return err
+	}
 	return st.onBlockConn(func(ctx context.Context, c *stateConn) error {
 		st.mu.Lock()
 		defer st.mu.Unlock()

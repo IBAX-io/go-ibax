@@ -24,11 +24,14 @@ import (
 )
 
 // The executor of a chain of the BFT consensus (F18 direction A): the consensus orders the blocks
-// and commits them, the executor executes the committed blocks after, one at a time in the order
-// of the heights, each under DBLock. It starts from the block after the last one the node
-// executed, so a node that stopped between the commit of a block and its execution executes it
-// as it starts again. A committed block whose execution hash is not that of this node stops it:
-// the execution of the node is not that of the chain (block.ErrExecHash).
+// and commits them, the executor executes the committed blocks after, in the order of the heights.
+// It runs each block under DBLock (block.Run) and hands it to the persister, which writes it back
+// and commits it (block.Run.Persist) while the executor runs the next block: one block at most
+// persists while another runs. The executed height is that of the last block that committed. It
+// starts from the block after it, so a node that stopped between the commit of a block and the
+// commit of its execution executes it as it starts again. A committed block whose execution hash
+// is not that of this node stops it: the execution of the node is not that of the chain
+// (block.ErrExecHash).
 
 const (
 	// bftExecRetry is how long the executor waits before it executes again a block whose
@@ -65,9 +68,16 @@ type bftExecutor struct {
 	progress chan struct{}
 	// stopped is the error that stopped the executor, ErrExecHash
 	stopped error
-	// rate is the transactions a second of the blocks of runs, zero before one
-	rate float64
-	runs rateWindow
+	// rate is the transactions a second of the executor: the lower of those of the runs of the
+	// blocks and of their persists, zero before a run
+	rate     float64
+	runs     rateWindow
+	persists rateWindow
+	runRate  float64
+	// persistRate is the transactions a second of the persists, zero before one
+	persistRate float64
+	// job is the block that persists, nil for none; only the executor takes it
+	job *persistJob
 	// notify is called after each block the executor executes, with its height and the rate
 	notify func(height int64, rate float64)
 	// pace is the execution statuses of the validators
@@ -135,14 +145,30 @@ func (e *bftExecutor) run(ctx context.Context) {
 	}
 }
 
-// step executes the block after the executed one if the node committed it, and reports whether
-// it did
+// persistJob is a block that ran and persists
+type persistJob struct {
+	run    *block.Run
+	height int64
+	txs    int
+	// done is closed once the persist ended, err nil or its error
+	done chan struct{}
+	err  error
+}
+
+// step runs the block after the last one that ran if the node committed it, hands it to the
+// persister once the block before persisted, and reports whether it did
 func (e *bftExecutor) step() bool {
 	e.mu.Lock()
 	idle := e.stopped != nil || time.Now().Before(e.retryAt)
 	e.mu.Unlock()
 	if idle {
 		return false
+	}
+	if j := e.job; j != nil && j.ended() {
+		e.job = nil
+		if !e.persisted(j) {
+			return false
+		}
 	}
 	DBLock()
 	executed, committed, err := heights()
@@ -154,39 +180,120 @@ func (e *bftExecutor) step() bool {
 	// the commit of block 1 executes it, and a node that joins imports the executed state
 	e.moved(executed)
 	metrics.BftExecLag.Set(float64(committed - executed))
-	if executed >= committed-faults.ExecHold() {
+	height := executed + 1
+	var parent *block.Run
+	if j := e.job; j != nil {
+		height, parent = j.height+1, j.run
+	}
+	if height > committed-faults.ExecHold() {
 		DBUnlock()
 		return false
 	}
-	height := executed + 1
 	start := time.Now()
 	e.idle(height, start)
+	var run *block.Run
 	b, err := block.Committed(height)
 	if err == nil {
-		err = b.Execute()
+		run, err = b.Run(parent)
 	}
 	DBUnlock()
+	took := time.Since(start)
+	if j := e.job; j != nil {
+		e.job = nil
+		wait := time.Now()
+		<-j.done
+		metrics.BftPersistWait.Observe(metrics.Since(wait))
+		if j.err != nil && run != nil {
+			run.Discard()
+			run = nil
+		}
+		if !e.persisted(j) {
+			return false
+		}
+	}
 	if err != nil {
 		e.failed(height, err)
 		return false
 	}
-	took := time.Since(start)
-	metrics.BftExecLag.Set(float64(committed - height))
 	e.mu.Lock()
 	e.lastEnd = time.Now()
-	if n := len(b.Transactions); n >= bftRateMin && took > 0 {
+	if n := run.Txs(); n >= bftRateMin && took > 0 {
 		metrics.BftExecRate.Observe(float64(n) / took.Seconds())
-		e.rate = e.runs.add(n, took)
+		e.runRate = e.runs.add(n, took)
+		e.rate = lowerRate(e.runRate, e.persistRate)
+	}
+	e.mu.Unlock()
+	j := &persistJob{run: run, height: height, txs: run.Txs(), done: make(chan struct{})}
+	e.job = j
+	go e.persist(j, committed)
+	return true
+}
+
+// ended tells the persist of the job ended
+func (j *persistJob) ended() bool {
+	select {
+	case <-j.done:
+		return true
+	default:
+		return false
+	}
+}
+
+// persist persists the block of the job and wakes the executor: a block that committed is
+// executed, its height and the rate notified
+func (e *bftExecutor) persist(j *persistJob, committed int64) {
+	defer func() {
+		close(j.done)
+		select {
+		case e.wake <- struct{}{}:
+		default:
+		}
+	}()
+	start := time.Now()
+	if j.err = j.run.Persist(); j.err != nil {
+		return
+	}
+	took := time.Since(start)
+	e.mu.Lock()
+	if j.txs >= bftRateMin && took > 0 {
+		e.persistRate = e.persists.add(j.txs, took)
+		e.rate = lowerRate(e.runRate, e.persistRate)
 	}
 	notify, rate := e.notify, e.rate
 	e.mu.Unlock()
-	e.moved(height)
-	e.logger.WithFields(log.Fields{"height": height, "txs": len(b.Transactions), "took": took, "lag": committed - height}).
+	metrics.BftExecLag.Set(float64(committed - j.height))
+	e.moved(j.height)
+	e.logger.WithFields(log.Fields{"height": j.height, "txs": j.txs, "persist": took, "lag": committed - j.height}).
 		Debug("executed")
 	if notify != nil {
-		notify(height, rate)
+		notify(j.height, rate)
 	}
-	return true
+}
+
+// persisted takes the end of the persist of a job, once no block runs, and reports whether it
+// committed: a failed one puts back the state in memory before its block, and its block is
+// executed again after bftExecRetry
+func (e *bftExecutor) persisted(j *persistJob) bool {
+	if j.err == nil {
+		return true
+	}
+	err := j.err
+	DBLock()
+	if errMem := j.run.Restore(); errMem != nil {
+		err = errors.Join(err, errMem)
+	}
+	DBUnlock()
+	e.failed(j.height, err)
+	return false
+}
+
+// lowerRate is the lower of the rates of the runs and of the persists, that of the runs before a
+// persist measured its rate
+func lowerRate(run, persist float64) float64 {
+	if persist > 0 && persist < run {
+		return persist
+	}
+	return run
 }
 
 // idle observes the time the executor was idle before it started the execution of the height at

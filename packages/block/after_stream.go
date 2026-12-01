@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/IBAX-io/go-ibax/packages/common/crypto"
+	"github.com/IBAX-io/go-ibax/packages/metrics"
 	"github.com/IBAX-io/go-ibax/packages/storage/sqldb"
 	"github.com/IBAX-io/go-ibax/packages/types"
 	"github.com/pkg/errors"
@@ -68,13 +69,17 @@ type afterStream struct {
 	// written and err are those of the writer, which the block reads once it is done
 	written afterWritten
 	err     error
+	// parent is the block before, not yet committed, nil for none: the writer writes once it
+	// committed, as the ids of the rollback records and the refs of their tables follow those
+	// PostgreSQL has
+	parent *sqldb.Pending
 }
 
 // newAfterStream starts the writer of the records of the transactions of the block in its
 // transaction dbTx, which takes the hashes of the rollback records it writes; the block holds the
 // connection
-func newAfterStream(dbTx *sqldb.DbTransaction) *afterStream {
-	s := &afterStream{dbTx: dbTx, parts: make(chan afterPart, 4), done: make(chan struct{}), held: true}
+func newAfterStream(dbTx *sqldb.DbTransaction, parent *sqldb.Pending) *afterStream {
+	s := &afterStream{dbTx: dbTx, parts: make(chan afterPart, 4), done: make(chan struct{}), held: true, parent: parent}
 	s.written.refs = sqldb.NewTableRefs()
 	s.conn.Lock()
 	go s.write()
@@ -130,6 +135,15 @@ func (s *afterStream) write() {
 	for part := range s.parts {
 		if s.err != nil {
 			continue
+		}
+		if s.parent != nil {
+			if !s.parent.Committed() {
+				metrics.BftPersistBarriers.WithLabelValues("records").Inc()
+			}
+			s.err, s.parent = s.parent.Wait(), nil
+			if s.err != nil {
+				continue
+			}
 		}
 		start := time.Now()
 		var rows *afterRows

@@ -362,6 +362,11 @@ func writeTxRows(tx *gorm.DB, rows *afterRows, refs *sqldb.TableRefs) error {
 // AfterPlayTxs writes the records of the transactions of the block the stream did not write
 // (afterStream), the counts of the logs, the outputs and the rollbacks hash of the block
 func (b *Block) AfterPlayTxs(dbTx *sqldb.DbTransaction, written afterWritten) error {
+	return b.afterPlay(dbTx, written, syspar.GetHistoryBlocks())
+}
+
+// afterPlay is AfterPlayTxs of the history blocks the parameters had before the block
+func (b *Block) afterPlay(dbTx *sqldb.DbTransaction, written afterWritten, history int64) error {
 	outputs := sqldb.GetAllOutputs(b.OutputsMap)
 	// the writer took the hashes of the rollback records it wrote, or none of them
 	hashes, err := rollbackHashes(b.AfterTxs.Rts[len(written.hashes):])
@@ -374,7 +379,7 @@ func (b *Block) AfterPlayTxs(dbTx *sqldb.DbTransaction, written afterWritten) er
 	if err = sqldb.CountBlockNotifications(dbTx, rowRecords(b.AfterTxs.Rts)); err != nil {
 		return errors.Wrap(err, "notification counts")
 	}
-	return b.writeAfters(dbTx, written, outputs, syspar.GetHistoryBlocks())
+	return b.writeAfters(dbTx, written, outputs, history)
 }
 
 // rowRecords are the rollback records of the block as notification counting reads them

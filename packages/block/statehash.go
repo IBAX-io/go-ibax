@@ -81,7 +81,7 @@ func isSnapshotHeight(height int64) bool {
 }
 
 // afterCommit takes the snapshot of the height of a block just committed if the interval divides
-// it. It runs before the next block commits, under the lock of the blocks; a snapshot it fails to
+// it. It runs in the persist of the block, before the next block commits; a snapshot it fails to
 // take leaves the hash of the height unknown.
 func (s *stateHashes) afterCommit(height int64) {
 	if !isSnapshotHeight(height) {
