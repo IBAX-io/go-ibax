@@ -72,6 +72,10 @@ type FirstBlock struct {
 	// Allocations are the amounts the first block credits to the accounts of ecosystem 1. None,
 	// the founder takes consts.FounderAmount.
 	Allocations []Allocation
+	// EcosystemWalletController is the initial value of the platform parameter
+	// ecosystem_wallet_controller: the full name of the contract of ecosystem 1 that the conditions
+	// of the ecosystem wallets name, ecosystem 1's, which the first block creates, first
+	EcosystemWalletController string
 }
 
 // Allocation is an amount the first block credits to an account of ecosystem 1: a part of the

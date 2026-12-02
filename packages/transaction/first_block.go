@@ -158,6 +158,12 @@ func (f *FirstBlockParser) Action(in *InToCxt, out *OutCtx) (err error) {
 		return err
 	}
 
+	err = sqldb.GetDB(dbTx).Exec(`update "1_platform_parameters" SET value = ? where name = ?`, data.EcosystemWalletController, syspar.EcosystemWalletController).Error
+	if err != nil {
+		logger.WithFields(log.Fields{"type": consts.DBError, "error": err}).Error("updating ecosystem_wallet_controller")
+		return err
+	}
+
 	if err = syspar.SysUpdate(dbTx); err != nil {
 		logger.WithFields(log.Fields{"type": consts.DBError, "error": err}).Error("updating syspar")
 		return err
@@ -240,6 +246,10 @@ func (f *FirstBlockParser) Action(in *InToCxt, out *OutCtx) (err error) {
 		out.Apply(WithOutCtxTxOutputs(outputs))
 	}
 
+	if err = createFirstEcosystemWallet(dbTx, f.TxHash, data.EcosystemWalletController, logger); err != nil {
+		return err
+	}
+
 	err = smart.LoadContract(dbTx, 1)
 	if err != nil {
 		return err
@@ -250,6 +260,33 @@ func (f *FirstBlockParser) Action(in *InToCxt, out *OutCtx) (err error) {
 	syspar.SetFirstBlockData(data)
 	syspar.SetFirstBlockTimestamp(time.UnixMilli(f.Timestamp).Unix())
 	return nil
+}
+
+// createFirstEcosystemWallet creates the wallet of ecosystem 1 as CreateEcosystem creates that of
+// another (B6 design 6.2): an account without a key whose conditions are the controller, at the id
+// of the hash of the first block, and its row of 1_ecosystem_wallets
+func createFirstEcosystemWallet(dbTx *sqldb.DbTransaction, h []byte, controller string, logger *log.Entry) error {
+	id, err := smart.PickEcosystemWallet(h, firstEcosystemID, func(id int64) (*sqldb.Key, error) {
+		key := &sqldb.Key{}
+		found, err := key.SetTablePrefix(firstEcosystemID).Get(dbTx, id)
+		if err != nil || !found {
+			return nil, err
+		}
+		return key, nil
+	}, logger)
+	if err != nil {
+		logger.WithFields(log.Fields{"type": consts.InvalidObject, "error": err}).Error("picking the id of the wallet of ecosystem 1")
+		return err
+	}
+	err = sqldb.GetDB(dbTx).Exec(`insert into "1_keys" (id,account,pub,conditions) values(?,?,?,?)`,
+		id, converter.AddressToString(id), []byte{}, controller).Error
+	if err == nil {
+		err = sqldb.GetDB(dbTx).Exec(`insert into "1_ecosystem_wallets" (ecosystem,id) values(?,?)`, firstEcosystemID, id).Error
+	}
+	if err != nil {
+		logger.WithFields(log.Fields{"type": consts.DBError, "error": err}).Error("inserting the wallet of ecosystem 1")
+	}
+	return err
 }
 
 // CheckFirstBlockAccounts checks the accounts of the first block: the node algorithm it names is
@@ -283,6 +320,9 @@ func CheckFirstBlockAccounts(data *types.FirstBlock) (syspar.AccountAlgorithmSet
 	}
 	if founder.Address() != data.KeyID {
 		return nil, crypto.AccountKey{}, fmt.Errorf("the founder key is not that of key %d", data.KeyID)
+	}
+	if err := smart.CheckControllerName(data.EcosystemWalletController); err != nil {
+		return nil, crypto.AccountKey{}, fmt.Errorf("the first block: %w", err)
 	}
 	if err := CheckFirstBlockConsensus(data); err != nil {
 		return nil, crypto.AccountKey{}, err

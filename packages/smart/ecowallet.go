@@ -1,0 +1,149 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) IBAX. All rights reserved.
+ *  See LICENSE in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+package smart
+
+import (
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"regexp"
+
+	"github.com/IBAX-io/go-ibax/packages/common/crypto"
+	"github.com/IBAX-io/go-ibax/packages/conf/syspar"
+	"github.com/IBAX-io/go-ibax/packages/consts"
+	"github.com/IBAX-io/go-ibax/packages/converter"
+	"github.com/IBAX-io/go-ibax/packages/storage/sqldb"
+	"github.com/IBAX-io/go-ibax/packages/types"
+	log "github.com/sirupsen/logrus"
+)
+
+// EcosystemWalletAttempts is how many ids the engine tries for the wallet of an ecosystem: it
+// skips at most EcosystemWalletAttempts-1 occupied ones (B6 design 6.2, D3-2)
+const EcosystemWalletAttempts = 9
+
+var (
+	errControllerName     = errors.New("ecosystem_wallet_controller names a contract that is not of ecosystem 1 or does not exist")
+	errControllerUnset    = errors.New("ecosystem_wallet_controller is not set")
+	errEcosystemWalletIDs = fmt.Errorf("the %d ids of the ecosystem wallet are all occupied", EcosystemWalletAttempts)
+	errEcosystemWalletRow = errors.New("the row of the ecosystem wallet is not of an account without a key under the controller")
+
+	fullContractName = regexp.MustCompile(`^@1[A-Za-z_][A-Za-z0-9_]*$`)
+)
+
+// CheckControllerName refuses a value of ecosystem_wallet_controller that is not one full name of
+// a contract of ecosystem 1: CallContractAs reads a short name as a contract of the ecosystem of
+// the account (callas.go), so a short name would hand each wallet to a contract of its own
+// ecosystem
+func CheckControllerName(name string) error {
+	if !fullContractName.MatchString(name) {
+		return fmt.Errorf("%w: %q", errControllerName, name)
+	}
+	return nil
+}
+
+// checkEcosystemWalletController refuses a new value of ecosystem_wallet_controller unless it is
+// the full name of a deployed contract of ecosystem 1; exists tells whether it is deployed
+func checkEcosystemWalletController(value string, exists func(name string) bool) error {
+	if err := CheckControllerName(value); err != nil {
+		return err
+	}
+	if !exists(value) {
+		return fmt.Errorf("%w: %q", errControllerName, value)
+	}
+	return nil
+}
+
+// PickEcosystemWallet is the id of the wallet of the ecosystem eco that the transaction or the
+// first block of the hash h creates: EcosystemWalletID(h, eco, n) for the least n whose id has no
+// row of 1_keys, in ecosystem 1 or eco, as occupied reads them. Each occupied id is logged as a
+// warning with its row; when all EcosystemWalletAttempts ids are occupied, it fails.
+func PickEcosystemWallet(h []byte, eco int64, occupied func(id int64) (*sqldb.Key, error), logger *log.Entry) (int64, error) {
+	for n := range EcosystemWalletAttempts {
+		id := crypto.EcosystemWalletID(h, eco, byte(n))
+		row, err := occupied(id)
+		if err != nil {
+			return 0, err
+		}
+		if row == nil {
+			return id, nil
+		}
+		logger.WithFields(log.Fields{"type": consts.ParameterExceeded, "ecosystem": eco, "n": n,
+			"occupied_id": id, "conditions": row.Conditions, "pub": hex.EncodeToString(row.PublicKey),
+			"tx_hash": hex.EncodeToString(h)}).Warn("the id of the ecosystem wallet is occupied, the next is taken")
+	}
+	return 0, fmt.Errorf("%w: ecosystem %d", errEcosystemWalletIDs, eco)
+}
+
+// ecosystemWalletController is the controller of the wallets the engine creates; no ecosystem is
+// created while it names no contract
+func ecosystemWalletController() (string, error) {
+	controller := syspar.SysString(syspar.EcosystemWalletController)
+	if err := CheckControllerName(controller); err != nil {
+		return "", fmt.Errorf("%w: %w", errControllerUnset, err)
+	}
+	return controller, nil
+}
+
+// createEcosystemWallet creates the wallet of the new ecosystem eco in the transaction that creates
+// it (B6 design 6.2): an account without a key, in ecosystem 1 and eco, whose conditions are the
+// controller, and its row of 1_ecosystem_wallets. No contract writes either.
+func (sc *SmartContract) createEcosystemWallet(eco int64, controller string) error {
+	ecos := []int64{consts.DefaultTokenEcosystem, eco}
+	id, err := PickEcosystemWallet(sc.Hash, eco, func(id int64) (*sqldb.Key, error) {
+		for _, e := range ecos {
+			key := &sqldb.Key{}
+			found, err := sc.keys.GetState(sc.DbTransaction, key.SetTablePrefix(e), id)
+			if err != nil {
+				return nil, err
+			}
+			if found {
+				if _, err = sc.keys.Get(sc.DbTransaction, key, id); err != nil {
+					return nil, err
+				}
+				return key, nil
+			}
+		}
+		return nil, nil
+	}, sc.GetLogger())
+	if err != nil {
+		return err
+	}
+	fullAccess := sc.FullAccess
+	sc.FullAccess = true
+	defer func() { sc.FullAccess = fullAccess }()
+	for _, e := range ecos {
+		if _, _, err = DBInsert(sc, "@1keys", types.LoadMap(map[string]any{
+			"id": id, "account": converter.AddressToString(id), "pub": "", "conditions": controller, "ecosystem": e,
+		})); err != nil {
+			return logErrorDB(err, "inserting the ecosystem wallet")
+		}
+	}
+	for _, e := range ecos {
+		if err = sc.checkEcosystemWalletRow(e, id, controller); err != nil {
+			return err
+		}
+	}
+	if _, _, err = DBInsert(sc, "@1ecosystem_wallets", types.LoadMap(map[string]any{
+		"ecosystem": eco, "id": id,
+	})); err != nil {
+		return logErrorDB(err, "inserting the row of the ecosystem wallet")
+	}
+	return nil
+}
+
+// checkEcosystemWalletRow asserts the row of the wallet id in the ecosystem eco is an account
+// without a key whose conditions are the controller (B6 design 6.2, D3-1)
+func (sc *SmartContract) checkEcosystemWalletRow(eco, id int64, controller string) error {
+	key := &sqldb.Key{}
+	found, err := sc.keys.Get(sc.DbTransaction, key.SetTablePrefix(eco), id)
+	if err != nil {
+		return err
+	}
+	if !found || len(key.PublicKey) != 0 || key.Conditions != controller {
+		return fmt.Errorf("%w: account %d of ecosystem %d", errEcosystemWalletRow, id, eco)
+	}
+	return nil
+}

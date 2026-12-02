@@ -50,6 +50,8 @@ func testGenesis(t *testing.T, edit ...func(*types.FirstBlock)) []byte {
 		KeyID: founder.Address(), Time: genesisTime, PublicKey: founder.Bytes(), NodePublicKey: pub,
 		NodeAlgorithm:     crypto.NodeAlgo().String(),
 		AccountAlgorithms: syspar.DefaultAccountAlgorithms(crypto.NodeAlgo()).String(),
+
+		EcosystemWalletController: "@1EcosystemWalletWithdraw",
 	}
 	for _, e := range edit {
 		e(first)
@@ -171,8 +173,13 @@ func TestCheckGenesisRefusesBadAccounts(t *testing.T) {
 		"founder past its registration day": func(f *types.FirstBlock) {
 			f.AccountAlgorithms = `[{"algo":"ECC_P256","register_until":"2030-06-14"}]`
 		},
-		"bare founder key":               func(f *types.FirstBlock) { f.PublicKey = f.PublicKey[2:] },
-		"founder key of another account": func(f *types.FirstBlock) { f.KeyID++ },
+		"bare founder key":                  func(f *types.FirstBlock) { f.PublicKey = f.PublicKey[2:] },
+		"founder key of another account":    func(f *types.FirstBlock) { f.KeyID++ },
+		"no ecosystem wallet controller":    func(f *types.FirstBlock) { f.EcosystemWalletController = "" },
+		"short ecosystem wallet controller": func(f *types.FirstBlock) { f.EcosystemWalletController = "Withdraw" },
+		"ecosystem wallet controller of ecosystem 2": func(f *types.FirstBlock) {
+			f.EcosystemWalletController = "@2Withdraw"
+		},
 		"allocations over the supply": func(f *types.FirstBlock) {
 			f.Supply = "1000"
 			f.Allocations = []types.Allocation{{Name: "reserve", KeyID: f.KeyID, Amount: "1001"}}

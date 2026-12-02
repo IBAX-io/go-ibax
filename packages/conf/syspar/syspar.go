@@ -105,6 +105,9 @@ const (
 	// FeeGrantWriters are the contracts, comma separated, that may write the fee grants and the
 	// fee categories (B6 design 4)
 	FeeGrantWriters = "fee_grant_writers"
+	// EcosystemWalletController is the contract, by its full name, that the conditions of every
+	// ecosystem wallet the engine creates name: the one that withdraws from it (B6 design 6.2)
+	EcosystemWalletController = "ecosystem_wallet_controller"
 )
 
 var (

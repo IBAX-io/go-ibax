@@ -6,6 +6,7 @@ package crypto
 
 import (
 	"crypto/sha512"
+	"encoding/binary"
 	"encoding/hex"
 	"strconv"
 	"strings"
@@ -38,6 +39,25 @@ func AddressSeed(seed string) int64 {
 	h512 := sha512.Sum512(h[:])
 	crc := CalcChecksum(h512[:])
 	return buildChecksumConvert(crc)
+}
+
+// ecosystemWalletDomain begins the preimage of the id of an ecosystem wallet. No contract hashes
+// it: AddressSeed prefixes its own string to the seed, and Address hashes a public key, which no
+// 63-byte preimage of this domain is (B6 design 6.2).
+const ecosystemWalletDomain = "ibax/ecosystem-wallet/"
+
+// EcosystemWalletID is the id of the wallet of the ecosystem eco that the transaction or the first
+// block of the hash h creates, at the n-th attempt: the address reduction of Address applied to
+// the preimage ecosystemWalletDomain || h || eco (8 bytes, big-endian) || n
+func EcosystemWalletID(h []byte, eco int64, n byte) int64 {
+	pre := make([]byte, 0, len(ecosystemWalletDomain)+len(h)+9)
+	pre = append(pre, ecosystemWalletDomain...)
+	pre = append(pre, h...)
+	pre = binary.BigEndian.AppendUint64(pre, uint64(eco))
+	pre = append(pre, n)
+	hash := Hash(pre)
+	h512 := sha512.Sum512(hash[:])
+	return buildChecksumConvert(CalcChecksum(h512[:]))
 }
 
 func buildChecksumConvert(crc uint64) int64 {

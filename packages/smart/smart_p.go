@@ -185,6 +185,13 @@ func updatePlatformParam(sc *SmartContract, name, value, conditions string, chec
 				return 0, logErrorValue(err, consts.InvalidObject, err.Error(), value)
 			}
 			checked = true
+		case syspar.EcosystemWalletController:
+			if err := checkEcosystemWalletController(value, func(name string) bool {
+				return VMGetContract(sc.VM, name, 1) != nil
+			}); err != nil {
+				return 0, logErrorValue(err, consts.InvalidObject, err.Error(), value)
+			}
+			checked = true
 		case syspar.FeeGrantWriters:
 			if err := checkFeeGrantWriters(value, func(name string) bool {
 				return VMGetContract(sc.VM, name, 1) != nil
@@ -564,6 +571,10 @@ func CreateEcosystem(sc *SmartContract, wallet int64, name string) (int64, error
 	if err := validateAccess(sc, "CreateEcosystem"); err != nil {
 		return 0, err
 	}
+	controller, err := ecosystemWalletController()
+	if err != nil {
+		return 0, err
+	}
 
 	var sp sqldb.StateParameter
 	sp.SetTablePrefix(`1`)
@@ -608,14 +619,12 @@ func CreateEcosystem(sc *SmartContract, wallet int64, name string) (int64, error
 		}
 	}
 
-	sc.FullAccess = true
-
-	if _, _, err = DBInsert(sc, "@1parameters", types.LoadMap(map[string]any{
-		"name": "ecosystem_wallet", "value": "0", "conditions": `ContractConditions("DeveloperCondition")`,
-		"ecosystem": idStr,
-	})); err != nil {
-		return 0, logErrorDB(err, "inserting system parameter")
+	// The wallet of the ecosystem, which pays the fees of the signers it grants (B6 design 6.2)
+	if err = sc.createEcosystemWallet(id, controller); err != nil {
+		return 0, err
 	}
+
+	sc.FullAccess = true
 
 	if _, _, err = DBInsert(sc, "@1applications", types.LoadMap(map[string]any{
 		"name":       "System",
