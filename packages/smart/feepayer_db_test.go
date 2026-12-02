@@ -198,6 +198,11 @@ func TestFeeGrantToken(t *testing.T) {
 	least, _, grantToken := FeeLeast(sc.feePayer, sc.multiPays)
 	require.Len(t, least, 2)
 	require.True(t, grantToken.IsPositive())
+	// B6 T10: what the pool holds per bucket is what execution checks of each leg
+	for i, leg := range sc.multiPays {
+		require.Equal(t, [2]int64{leg.TokenEco, leg.FromID}, [2]int64{least[i].Ecosystem, least[i].Payer})
+		require.Equal(t, leg.GetEstimate().String(), least[i].Amount.String(), leg.TokenEco)
+	}
 	require.NoError(t, sc.payContract(false))
 	paid := decimal.NewFromInt(1e15).Sub(feeAmount(t, tx, 1, feeWallet))
 	tokenPaid := decimal.NewFromInt(1e15).Sub(feeAmount(t, tx, feeToken, feeWallet))
@@ -220,4 +225,80 @@ func TestFeeGrantFunds(t *testing.T) {
 	tx, dbTx := feeDB(t, "", 0)
 	feeGrant(t, tx, 1e15, 0)
 	require.ErrorContains(t, feeRun(dbTx).prepareMultiPay(), "current balance is not enough")
+}
+
+// TestFeeGrantRebind (B6 T5): a grant moved to another account of the identity covers it with the
+// usage of the period; a deleted grant does not apply
+func TestFeeGrantRebind(t *testing.T) {
+	const other = int64(7102)
+	tx, dbTx := feeDB(t, "", 1e15)
+	feeGrant(t, tx, 1e15, 0)
+	for _, e := range []int64{1, feeToken} {
+		require.NoError(t, tx.Exec(`INSERT INTO "1_keys" (id, account, pub, amount, ecosystem) VALUES (?, ?, ?, 0, ?)`,
+			other, converter.AddressToString(other), []byte{7, 1, 0, 2}, e).Error)
+	}
+	sc := feeRun(dbTx)
+	require.NoError(t, sc.prepareMultiPay())
+	require.NoError(t, sc.payContract(false))
+	_, used, _ := feeUsage(t, tx)
+
+	require.NoError(t, tx.Exec(`UPDATE "1_fee_grants" SET account = ?`, other).Error)
+	require.ErrorContains(t, feeRun(dbTx).prepareMultiPay(), "current balance is not enough", "the old account is not covered")
+	sc = feeRun(dbTx)
+	sc.Key = &sqldb.Key{ID: other, PublicKey: []byte{7, 1, 0, 2}}
+	sc.TxSmart.KeyID = other
+	require.NoError(t, sc.prepareMultiPay())
+	require.Equal(t, feeWallet, sc.feePayer.Payer)
+	require.Equal(t, used.String(), sc.feePayer.Grant.Used.String(), "the grant keeps its usage")
+	require.NoError(t, sc.payContract(false))
+	_, after, _ := feeUsage(t, tx)
+	require.True(t, after.GreaterThan(used))
+
+	require.NoError(t, tx.Exec(`DELETE FROM "1_fee_grants"`).Error)
+	sc = feeRun(dbTx)
+	sc.Key = &sqldb.Key{ID: other, PublicKey: []byte{7, 1, 0, 2}}
+	sc.TxSmart.KeyID = other
+	require.ErrorContains(t, sc.prepareMultiPay(), "current balance is not enough")
+}
+
+// TestFeeBoundNoGrant (B6 T8, D2): a contract a wallet binds is not paid by the wallet for a signer it
+// did not grant; with the grant it is
+func TestFeeBoundNoGrant(t *testing.T) {
+	tx, dbTx := feeDB(t, "", 1e15)
+	bound := func() *SmartContract {
+		sc := feeRun(dbTx)
+		owner := sc.TxContract.Info().Owner
+		owner.WalletID, owner.TokenID = feeWallet, 1
+		return sc
+	}
+	require.ErrorContains(t, bound().prepareMultiPay(), "current balance is not enough")
+	feeGrant(t, tx, 1e15, 0)
+	sc := bound()
+	require.NoError(t, sc.prepareMultiPay())
+	require.Equal(t, PaymentType_ContractBinder, sc.feePayer.Type)
+	require.Equal(t, feeWallet, sc.multiPays[0].FromID)
+}
+
+// TestFeeGrantOvershoot (B6 T4b): a transaction that passes the quota check may charge its compute
+// cost beyond the limit, by at most V(1) = max_fuel_tx x fuel_rate(1); every later transaction of the
+// period is refused
+func TestFeeGrantOvershoot(t *testing.T) {
+	tx, dbTx := feeDB(t, "", 1e18)
+	feeGrant(t, tx, 1e15, 0)
+	sc := feeRun(dbTx)
+	require.NoError(t, sc.prepareMultiPay())
+	least, _, _ := FeeLeast(sc.feePayer, sc.multiPays)
+	limit := decimal.NewFromInt(1e15)
+	require.NoError(t, tx.Exec(`UPDATE "1_fee_grants" SET period = ?, used = ?`, feeBlockTime/100, limit.Sub(least[0].Amount).String()).Error)
+
+	sc = feeRun(dbTx)
+	sc.TxUsedCost = decimal.NewFromInt(syspar.GetMaxTxFuel())
+	require.NoError(t, sc.prepareMultiPay(), "the least fee fits exactly")
+	require.NoError(t, sc.payContract(false))
+	_, used, _ := feeUsage(t, tx)
+	v := decimal.NewFromInt(syspar.GetMaxTxFuel()).Mul(sc.multiPays[0].FuelRate)
+	over := used.Sub(limit)
+	require.True(t, over.IsPositive(), "the compute cost goes past the limit")
+	require.True(t, over.LessThanOrEqual(v), "over %s, V(1) %s", over, v)
+	require.ErrorIs(t, feeRun(dbTx).prepareMultiPay(), ErrFeeGrantQuota)
 }
