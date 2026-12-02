@@ -55,6 +55,8 @@ type ledger interface {
 	// outputs is what the unspent outputs of the account hold, and how many they are
 	outputs(eco, key int64) (decimal.Decimal, int64, error)
 	digits(eco int64) (int32, error)
+	// signer is the row of 1_keys of the account that signs a transaction
+	signer(eco, key int64) (signerRow, error)
 }
 
 type dbLedger struct{}
@@ -80,6 +82,8 @@ func (dbLedger) outputs(eco, key int64) (decimal.Decimal, int64, error) {
 	return row.Amount, row.Count, err
 }
 
+func (dbLedger) signer(eco, key int64) (signerRow, error) { return readSignerRow(eco, key) }
+
 func (dbLedger) digits(eco int64) (int32, error) {
 	e := &sqldb.Ecosystem{}
 	if _, err := e.Get(nil, eco); err != nil {
@@ -98,6 +102,7 @@ type batchLedger struct {
 	accounts map[fundsBucket][2]decimal.Decimal
 	outs     map[fundsBucket]outputsRead
 	digit    map[int64]int32
+	signers  map[fundsBucket]signerRow
 }
 
 type outputsRead struct {
@@ -107,7 +112,7 @@ type outputsRead struct {
 
 func newBatchLedger() *batchLedger {
 	return &batchLedger{ledger: poolLedger, accounts: make(map[fundsBucket][2]decimal.Decimal),
-		outs: make(map[fundsBucket]outputsRead), digit: make(map[int64]int32)}
+		outs: make(map[fundsBucket]outputsRead), digit: make(map[int64]int32), signers: make(map[fundsBucket]signerRow)}
 }
 
 func (b *batchLedger) account(eco, key int64) (decimal.Decimal, decimal.Decimal, error) {
@@ -132,6 +137,18 @@ func (b *batchLedger) outputs(eco, key int64) (decimal.Decimal, int64, error) {
 		b.outs[k] = outputsRead{amount, count}
 	}
 	return amount, count, ledgerError(err)
+}
+
+func (b *batchLedger) signer(eco, key int64) (signerRow, error) {
+	k := fundsBucket{eco: eco, key: key}
+	if r, ok := b.signers[k]; ok {
+		return r, nil
+	}
+	r, err := b.ledger.signer(eco, key)
+	if err == nil {
+		b.signers[k] = r
+	}
+	return r, ledgerError(err)
 }
 
 func (b *batchLedger) digits(eco int64) (int32, error) {

@@ -21,13 +21,14 @@ type fakeLedger struct {
 	balances map[fundsBucket]decimal.Decimal
 	limits   map[fundsBucket]decimal.Decimal
 	counts   map[fundsBucket]int64
+	signers  map[fundsBucket]signerRow
 	reads    int
 	err      error
 }
 
 func newFakeLedger() *fakeLedger {
 	return &fakeLedger{balances: map[fundsBucket]decimal.Decimal{}, limits: map[fundsBucket]decimal.Decimal{},
-		counts: map[fundsBucket]int64{}}
+		counts: map[fundsBucket]int64{}, signers: map[fundsBucket]signerRow{}}
 }
 
 func (l *fakeLedger) account(eco, key int64) (decimal.Decimal, decimal.Decimal, error) {
@@ -47,6 +48,11 @@ func (l *fakeLedger) outputs(eco, key int64) (decimal.Decimal, int64, error) {
 }
 
 func (l *fakeLedger) digits(int64) (int32, error) { l.reads++; return 0, l.err }
+
+func (l *fakeLedger) signer(eco, key int64) (signerRow, error) {
+	l.reads++
+	return l.signers[fundsBucket{eco: eco, key: key}], l.err
+}
 
 // smartTx is a transaction of the key that calls a contract the wallet binds, 0 for none
 func smartTx(hash string, key, wallet int64, contract, expedite string) *Transaction {

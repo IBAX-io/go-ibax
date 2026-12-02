@@ -286,7 +286,9 @@ func (p *Pool) admit(txs []*Transaction, rate Rate, sent bool) []error {
 	fund, l := make([]*funds, len(fresh)), newBatchLedger()
 	for j, t := range fresh {
 		if checked[j] == nil && !p.reservedTx(t, rate) {
-			fund[j], checked[j] = fundsOf(t, l)
+			if checked[j] = checkSigner(t, l); checked[j] == nil {
+				fund[j], checked[j] = fundsOf(t, l)
+			}
 		}
 	}
 

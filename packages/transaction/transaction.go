@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/IBAX-io/go-ibax/packages/common/crypto"
+	"github.com/IBAX-io/go-ibax/packages/conf/syspar"
 	"github.com/IBAX-io/go-ibax/packages/pbgo"
 	"github.com/IBAX-io/go-ibax/packages/storage/sqldb"
 	"github.com/IBAX-io/go-ibax/packages/types"
@@ -112,7 +113,7 @@ func (t *Transaction) Verify() error {
 		return err
 	}
 	if key.Address() != sc.TxSmart.KeyID {
-		return fmt.Errorf("the key in the header is not that of key %d", sc.TxSmart.KeyID)
+		return fmt.Errorf("%w: the key in the header is not that of key %d", syspar.ErrAccountKeyID, sc.TxSmart.KeyID)
 	}
 	return nil
 }

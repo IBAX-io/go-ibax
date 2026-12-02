@@ -153,8 +153,17 @@ func TestTransferSignatureIsCheckedOnEntry(t *testing.T) {
 		if err := imp.Unmarshall(bytes.NewBuffer(impersonating), true); err != nil {
 			t.Fatalf("%s: the impersonating transaction refused at parse: %v", name, err)
 		}
-		if err := imp.Verify(); err == nil {
-			t.Errorf("%s: a stored transaction whose header key is not that of the account it names passed Verify", name)
+		if err := imp.Verify(); !errors.Is(err, syspar.ErrAccountKeyID) {
+			t.Errorf("%s: a stored transaction whose header key is not that of the account it names: %v, want %v", name, err, syspar.ErrAccountKeyID)
+		}
+		// B6 T13 (D4): the node refuses it before the pool, which holds no funds and no place of
+		// the account it names
+		pool := NewPool()
+		if _, _, err := pool.Receive([][]byte{impersonating}, false); !errors.Is(err, syspar.ErrAccountKeyID) {
+			t.Errorf("%s: the pool received the impersonating transaction: %v", name, err)
+		}
+		if len(pool.perKey) != 0 || len(pool.held) != 0 || len(pool.entries) != 0 {
+			t.Errorf("%s: the impersonating transaction holds %v places, %v funds", name, pool.perKey, pool.held)
 		}
 
 		// The client frame with a damaged signature is refused as it is parsed, as before.
