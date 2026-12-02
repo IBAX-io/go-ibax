@@ -1013,6 +1013,9 @@ func DBInsert(sc *SmartContract, tblname string, values *types.Map) (qcost int64
 	if err = sc.checkBadBlockReport(tblname, params, val); err != nil {
 		return
 	}
+	if err = checkEngineColumns(tblname, params); err != nil {
+		return
+	}
 	if reflect.TypeOf(val[0]) == reflect.TypeOf([]any{}) {
 		val = val[0].([]any)
 	}
@@ -1059,6 +1062,9 @@ func DBUpdateExt(sc *SmartContract, tblname string, where *types.Map,
 	}
 	columns, val, err := mapToParams(values)
 	if err != nil {
+		return
+	}
+	if err = checkEngineColumns(tblname, columns); err != nil {
 		return
 	}
 	if err = sc.AccessColumns(tblname, &columns, true); err != nil {
