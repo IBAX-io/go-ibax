@@ -54,7 +54,7 @@ func TestPlatformParamExecutorParameter(t *testing.T) {
 	// a database of a seed before this parameter: the row as the seed writes it
 	require.NoError(t, tx.Exec(`INSERT INTO "1_platform_parameters" (id, name, value, conditions)
 		SELECT max(id) + 1, 'platform_param_executor', '', 'ContractAccess("@1UpdatePlatformParam")' FROM "1_platform_parameters"
-		WHERE NOT EXISTS (SELECT 1 FROM "1_platform_parameters" WHERE name = 'platform_param_executor')`).Error)
+		HAVING NOT EXISTS (SELECT 1 FROM "1_platform_parameters" WHERE name = 'platform_param_executor')`).Error)
 	require.NoError(t, tx.Exec(`UPDATE "1_platform_parameters" SET value = '' WHERE name = 'platform_param_executor'`).Error)
 	require.NoError(t, syspar.SysUpdate(dbTx))
 
