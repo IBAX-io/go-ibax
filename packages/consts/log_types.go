@@ -67,3 +67,7 @@ const (
 	RegisterError            = "RegisterError"
 	JsonRpcError             = "JsonRpcError"
 )
+
+// EcosystemWalletSkip marks the warning of an occupied id the engine skipped for the wallet of an
+// ecosystem: none is expected, so each one is an alert (B6 design 6.2, D3-2)
+const EcosystemWalletSkip = "EcosystemWalletSkip"

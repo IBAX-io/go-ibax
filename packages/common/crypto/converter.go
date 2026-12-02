@@ -46,6 +46,10 @@ func AddressSeed(seed string) int64 {
 // 63-byte preimage of this domain is (B6 design 6.2).
 const ecosystemWalletDomain = "ibax/ecosystem-wallet/"
 
+// EcosystemWalletAttempts is how many ids the engine tries for the wallet of an ecosystem: it
+// skips at most EcosystemWalletAttempts-1 occupied ones (B6 design 6.2, D3-2)
+const EcosystemWalletAttempts = 9
+
 // EcosystemWalletID is the id of the wallet of the ecosystem eco that the transaction or the first
 // block of the hash h creates, at the n-th attempt: the address reduction of Address applied to
 // the preimage ecosystemWalletDomain || h || eco (8 bytes, big-endian) || n
@@ -58,6 +62,19 @@ func EcosystemWalletID(h []byte, eco int64, n byte) int64 {
 	hash := Hash(pre)
 	h512 := sha512.Sum512(hash[:])
 	return buildChecksumConvert(CalcChecksum(h512[:]))
+}
+
+// EcosystemWalletAttempt recomputes how many ids the engine skipped before it created the wallet
+// id of the ecosystem eco in the transaction or the first block of the hash h: the least n with
+// EcosystemWalletID(h, eco, n) == id. It is false when no n below EcosystemWalletAttempts gives id,
+// that is, when id is not a wallet the engine could have created there (B6 design 6.2, D3-2).
+func EcosystemWalletAttempt(h []byte, eco, id int64) (int, bool) {
+	for n := range EcosystemWalletAttempts {
+		if EcosystemWalletID(h, eco, byte(n)) == id {
+			return n, true
+		}
+	}
+	return 0, false
 }
 
 func buildChecksumConvert(crc uint64) int64 {

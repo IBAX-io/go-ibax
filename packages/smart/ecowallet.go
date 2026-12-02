@@ -20,9 +20,8 @@ import (
 	log "github.com/sirupsen/logrus"
 )
 
-// EcosystemWalletAttempts is how many ids the engine tries for the wallet of an ecosystem: it
-// skips at most EcosystemWalletAttempts-1 occupied ones (B6 design 6.2, D3-2)
-const EcosystemWalletAttempts = 9
+// EcosystemWalletAttempts is how many ids the engine tries for the wallet of an ecosystem
+const EcosystemWalletAttempts = crypto.EcosystemWalletAttempts
 
 var (
 	errControllerName     = errors.New("ecosystem_wallet_controller names a contract that is not of ecosystem 1 or does not exist")
@@ -57,24 +56,27 @@ func checkEcosystemWalletController(value string, exists func(name string) bool)
 }
 
 // PickEcosystemWallet is the id of the wallet of the ecosystem eco that the transaction or the
-// first block of the hash h creates: EcosystemWalletID(h, eco, n) for the least n whose id has no
-// row of 1_keys, in ecosystem 1 or eco, as occupied reads them. Each occupied id is logged as a
-// warning with its row; when all EcosystemWalletAttempts ids are occupied, it fails.
-func PickEcosystemWallet(h []byte, eco int64, occupied func(id int64) (*sqldb.Key, error), logger *log.Entry) (int64, error) {
+// first block of the hash h creates, and its counter n: EcosystemWalletID(h, eco, n) for the least
+// n whose id has no row of 1_keys, in ecosystem 1 or eco, as occupied reads them. Each occupied id
+// is logged as one warning of type EcosystemWalletSkip with the fixed fields tx_hash, ecosystem,
+// n and occupied_id, and the conditions and pub of the row; when all EcosystemWalletAttempts ids
+// are occupied, it fails. The log is a side record: crypto.EcosystemWalletAttempt recomputes n
+// from the row of 1_ecosystem_wallets (B6 design 6.2, D3-2).
+func PickEcosystemWallet(h []byte, eco int64, occupied func(id int64) (*sqldb.Key, error), logger *log.Entry) (int64, int, error) {
 	for n := range EcosystemWalletAttempts {
 		id := crypto.EcosystemWalletID(h, eco, byte(n))
 		row, err := occupied(id)
 		if err != nil {
-			return 0, err
+			return 0, 0, err
 		}
 		if row == nil {
-			return id, nil
+			return id, n, nil
 		}
-		logger.WithFields(log.Fields{"type": consts.ParameterExceeded, "ecosystem": eco, "n": n,
-			"occupied_id": id, "conditions": row.Conditions, "pub": hex.EncodeToString(row.PublicKey),
-			"tx_hash": hex.EncodeToString(h)}).Warn("the id of the ecosystem wallet is occupied, the next is taken")
+		logger.WithFields(log.Fields{"type": consts.EcosystemWalletSkip, "tx_hash": hex.EncodeToString(h),
+			"ecosystem": eco, "n": n, "occupied_id": id, "conditions": row.Conditions,
+			"pub": hex.EncodeToString(row.PublicKey)}).Warn("the id of the ecosystem wallet is occupied, the next is taken")
 	}
-	return 0, fmt.Errorf("%w: ecosystem %d", errEcosystemWalletIDs, eco)
+	return 0, 0, fmt.Errorf("%w: ecosystem %d", errEcosystemWalletIDs, eco)
 }
 
 // ecosystemWalletController is the controller of the wallets the engine creates; no ecosystem is
@@ -89,10 +91,11 @@ func ecosystemWalletController() (string, error) {
 
 // createEcosystemWallet creates the wallet of the new ecosystem eco in the transaction that creates
 // it (B6 design 6.2): an account without a key, in ecosystem 1 and eco, whose conditions are the
-// controller, and its row of 1_ecosystem_wallets. No contract writes either.
+// controller, and its row of 1_ecosystem_wallets with the hash of the transaction, from which the
+// id is recomputed. No contract writes either.
 func (sc *SmartContract) createEcosystemWallet(eco int64, controller string) error {
 	ecos := []int64{consts.DefaultTokenEcosystem, eco}
-	id, err := PickEcosystemWallet(sc.Hash, eco, func(id int64) (*sqldb.Key, error) {
+	id, _, err := PickEcosystemWallet(sc.Hash, eco, func(id int64) (*sqldb.Key, error) {
 		for _, e := range ecos {
 			key := &sqldb.Key{}
 			found, err := sc.keys.GetState(sc.DbTransaction, key.SetTablePrefix(e), id)
@@ -127,7 +130,7 @@ func (sc *SmartContract) createEcosystemWallet(eco int64, controller string) err
 		}
 	}
 	if _, _, err = DBInsert(sc, "@1ecosystem_wallets", types.LoadMap(map[string]any{
-		"ecosystem": eco, "id": id,
+		"ecosystem": eco, "id": id, "tx_hash": sc.Hash,
 	})); err != nil {
 		return logErrorDB(err, "inserting the row of the ecosystem wallet")
 	}

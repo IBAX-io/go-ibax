@@ -43,3 +43,21 @@ func TestEcosystemWalletID(t *testing.T) {
 		seen[other] = true
 	}
 }
+
+// TestEcosystemWalletAttempt (B6 T14, D3-2): the counter is recomputed from the hash, the
+// ecosystem and the id for every n the engine may reach; an id of another hash or ecosystem, or of
+// n = EcosystemWalletAttempts, is no wallet the engine could have created
+func TestEcosystemWalletAttempt(t *testing.T) {
+	InitHashAlgo(HashAlgo_SHA256.String())
+	h := Hash([]byte("a transaction"))
+	for n := range EcosystemWalletAttempts {
+		got, ok := EcosystemWalletAttempt(h, 7, EcosystemWalletID(h, 7, byte(n)))
+		require.True(t, ok, n)
+		require.Equal(t, n, got)
+	}
+	for _, id := range []int64{EcosystemWalletID(h, 7, EcosystemWalletAttempts), EcosystemWalletID(h, 8, 0),
+		EcosystemWalletID(Hash([]byte("another")), 7, 0), 0} {
+		_, ok := EcosystemWalletAttempt(h, 7, id)
+		require.False(t, ok, id)
+	}
+}

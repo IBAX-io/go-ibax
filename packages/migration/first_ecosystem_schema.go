@@ -105,6 +105,7 @@ var sqlFirstEcosystemSchema = `
 	{{head "1_ecosystem_wallets"}}
 		t.Column("ecosystem", "bigint", {"default": "0"})
 		t.Column("id", "bigint", {"default": "0"})
+		t.Column("tx_hash", "bytea", {"default": ""})
 	{{footer "primary(ecosystem)" "unique(id)"}}
 
 	{{head "1_fee_categories"}}

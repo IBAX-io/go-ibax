@@ -168,7 +168,8 @@ INSERT INTO "1_tables" ("id", "name", "permissions","columns", "conditions") VAL
         }',
         '{
             "ecosystem": "false",
-            "id": "false"
+            "id": "false",
+            "tx_hash": "false"
         }',
         'false'
     ),

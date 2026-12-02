@@ -15,6 +15,7 @@ import (
 
 	"github.com/IBAX-io/go-ibax/packages/common/crypto"
 	"github.com/IBAX-io/go-ibax/packages/conf/syspar"
+	"github.com/IBAX-io/go-ibax/packages/consts"
 	"github.com/IBAX-io/go-ibax/packages/converter"
 	"github.com/IBAX-io/go-ibax/packages/script"
 	"github.com/IBAX-io/go-ibax/packages/storage/sqldb"
@@ -39,12 +40,17 @@ func TestPickEcosystemWallet(t *testing.T) {
 	}
 	for k := range EcosystemWalletAttempts {
 		hook.Reset()
-		id, err := PickEcosystemWallet(h, 5, occupiedBelow(k), log.NewEntry(logger))
+		id, n, err := PickEcosystemWallet(h, 5, occupiedBelow(k), log.NewEntry(logger))
 		require.NoError(t, err, k)
+		require.Equal(t, k, n, k)
 		require.Equal(t, crypto.EcosystemWalletID(h, 5, byte(k)), id, k)
+		recomputed, ok := crypto.EcosystemWalletAttempt(h, 5, id)
+		require.True(t, ok, k)
+		require.Equal(t, k, recomputed, k)
 		require.Len(t, hook.AllEntries(), k, "one warning per occupied id")
 		for n, e := range hook.AllEntries() {
 			require.Equal(t, log.WarnLevel, e.Level)
+			require.Equal(t, consts.EcosystemWalletSkip, e.Data["type"])
 			require.Equal(t, int64(5), e.Data["ecosystem"])
 			require.Equal(t, n, e.Data["n"])
 			require.Equal(t, crypto.EcosystemWalletID(h, 5, byte(n)), e.Data["occupied_id"])
@@ -54,7 +60,7 @@ func TestPickEcosystemWallet(t *testing.T) {
 		}
 	}
 	hook.Reset()
-	_, err := PickEcosystemWallet(h, 5, occupiedBelow(EcosystemWalletAttempts), log.NewEntry(logger))
+	_, _, err := PickEcosystemWallet(h, 5, occupiedBelow(EcosystemWalletAttempts), log.NewEntry(logger))
 	require.ErrorIs(t, err, errEcosystemWalletIDs)
 	require.Len(t, hook.AllEntries(), EcosystemWalletAttempts)
 }
@@ -97,16 +103,20 @@ func ecoWalletTestContract(t *testing.T, controller string) (*SmartContract, fun
 	}, count
 }
 
-// TestCreateEcosystemWallet (T14): CreateEcosystem creates the wallet of the new ecosystem, in
+// TestCreateEcosystemWallet (T14, D3-2): CreateEcosystem creates the wallet of the new ecosystem, in
 // ecosystem 1 and the new one, an account without a key under the controller, and its row of
-// 1_ecosystem_wallets, at the first id that is not occupied; it writes no ecosystem_wallet parameter
+// 1_ecosystem_wallets with the hash of the transaction, at the first id that is not occupied; it
+// writes no ecosystem_wallet parameter. With the ids of n = 0 (ecosystem 1) and n = 1 (the new
+// ecosystem) occupied, the counter is 2, the recomputation from the row gives 2, and exactly 2
+// warnings of type EcosystemWalletSkip are logged.
 func TestCreateEcosystemWallet(t *testing.T) {
 	sc, count := ecoWalletTestContract(t, "@1MainCondition")
 	eco := count(`SELECT max(id) + 1 FROM "1_ecosystems"`)
-	// the first id is occupied in ecosystem 1 by an account with a key
-	taken := crypto.EcosystemWalletID(sc.Hash, eco, 0)
-	require.NoError(t, sqldb.GetDB(sc.DbTransaction).Exec(`INSERT INTO "1_keys" (id, account, pub, ecosystem) VALUES (?, ?, ?, 1)`,
-		taken, converter.AddressToString(taken), []byte{9}).Error)
+	taken := []int64{crypto.EcosystemWalletID(sc.Hash, eco, 0), crypto.EcosystemWalletID(sc.Hash, eco, 1)}
+	for i, e := range []int64{1, eco} {
+		require.NoError(t, sqldb.GetDB(sc.DbTransaction).Exec(`INSERT INTO "1_keys" (id, account, pub, ecosystem) VALUES (?, ?, ?, ?)`,
+			taken[i], converter.AddressToString(taken[i]), []byte{9}, e).Error)
+	}
 	hook := logtest.NewGlobal()
 	defer hook.Reset()
 
@@ -114,20 +124,30 @@ func TestCreateEcosystemWallet(t *testing.T) {
 	got, err := CreateEcosystem(sc, founder, "b6 wallet")
 	require.NoError(t, err)
 	require.Equal(t, eco, got)
-	id := crypto.EcosystemWalletID(sc.Hash, eco, 1)
+	id := crypto.EcosystemWalletID(sc.Hash, eco, 2)
 	for _, e := range []int64{1, eco} {
 		require.Equal(t, int64(1), count(`SELECT count(*) FROM "1_keys" WHERE id = ? AND ecosystem = ? AND pub = ''
 			AND conditions = '@1MainCondition' AND deleted = 0 AND blocked = 0`, id, e), e)
 	}
-	require.Equal(t, int64(1), count(`SELECT count(*) FROM "1_ecosystem_wallets" WHERE ecosystem = ? AND id = ?`, eco, id))
+	var row struct {
+		ID     int64
+		TxHash []byte
+	}
+	require.NoError(t, sqldb.GetDB(sc.DbTransaction).Raw(`SELECT id, tx_hash FROM "1_ecosystem_wallets" WHERE ecosystem = ?`, eco).Scan(&row).Error)
+	require.Equal(t, id, row.ID)
+	require.Equal(t, sc.Hash, row.TxHash)
+	recomputed, ok := crypto.EcosystemWalletAttempt(row.TxHash, eco, row.ID)
+	require.True(t, ok)
+	require.Equal(t, 2, recomputed)
 	require.Zero(t, count(`SELECT count(*) FROM "1_parameters" WHERE name = 'ecosystem_wallet' AND ecosystem = ?`, eco))
-	var warns int
+	var skips []int64
 	for _, e := range hook.AllEntries() {
-		if e.Level == log.WarnLevel && e.Data["occupied_id"] == taken {
-			warns++
+		if e.Data["type"] == consts.EcosystemWalletSkip {
+			require.Equal(t, log.WarnLevel, e.Level)
+			skips = append(skips, e.Data["occupied_id"].(int64))
 		}
 	}
-	require.Equal(t, 1, warns, "one warning for the occupied id")
+	require.Equal(t, taken, skips, "exactly one warning per occupied id")
 }
 
 // TestCreateEcosystemWalletController (T14): with no controller set, no ecosystem is created
