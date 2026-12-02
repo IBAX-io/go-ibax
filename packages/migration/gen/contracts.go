@@ -11,6 +11,7 @@ import (
 	"html/template"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -31,6 +32,7 @@ var (
 			Variable:  "contractsDataSQL",
 			Ecosystem: "{{.Ecosystem}}",
 			Owner:     "{{.Owner}}",
+			FullNames: true,
 		},
 		// The contracts of the BFT consensus and of platform are of the platform chain, not of a CLB;
 		// those of childchain are of a CLB only
@@ -40,6 +42,7 @@ var (
 			Variable:  "firstEcosystemContractsSQL",
 			Ecosystem: "1",
 			Owner:     "{{.Owner}}",
+			FullNames: true,
 		},
 		{
 			Source:    []string{"./contracts/common", "./contracts/first_ecosystem", "./contracts/clb", "./contracts/childchain"},
@@ -58,6 +61,10 @@ type scenario struct {
 	Variable  string
 	Ecosystem string
 	Owner     string
+	// FullNames makes each contract name of the conditions a full name, @ and the ecosystem of the
+	// scenario before a name without one: the genesis manifest rule (gate 6). The conditions of
+	// a CLB keep their names.
+	FullNames bool
 }
 
 type contract struct {
@@ -104,6 +111,19 @@ func escape(data string) template.HTML {
 	data = strings.Replace(data, `'`, `''`, -1)
 	data = strings.Replace(data, "`", "` + \"`\" + `", -1)
 	return template.HTML(data)
+}
+
+var (
+	contractCall = regexp.MustCompile(`Contract(?:Conditions|Access)\s*\([^)]*\)`)
+	shortName    = regexp.MustCompile(`"([A-Za-z_][A-Za-z0-9_]*)"`)
+)
+
+// fullNames puts @ and ecosystem before each contract name without @ in the arguments of
+// ContractConditions and ContractAccess of cond
+func fullNames(cond, ecosystem string) string {
+	return contractCall.ReplaceAllStringFunc(cond, func(call string) string {
+		return shortName.ReplaceAllString(call, `"@`+ecosystem+`$1"`)
+	})
 }
 
 func loadSource(srcPath string) (*contract, error) {
@@ -182,6 +202,12 @@ func generate(s scenario) error {
 		return err
 	}
 	defer file.Close()
+
+	if s.FullNames {
+		for _, c := range sources {
+			c.Conditions = template.HTML(fullNames(string(c.Conditions), s.Ecosystem))
+		}
+	}
 
 	pkg := filepath.Base(filepath.Dir(s.Dest))
 	if pkg == "." {

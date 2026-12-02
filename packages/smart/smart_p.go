@@ -628,18 +628,20 @@ func CreateEcosystem(sc *SmartContract, wallet int64, name string) (int64, error
 
 	if _, _, err = DBInsert(sc, "@1applications", types.LoadMap(map[string]any{
 		"name":       "System",
-		"conditions": `ContractConditions("MainCondition")`,
+		"conditions": fmt.Sprintf(`ContractConditions("@%dMainCondition")`, id),
 		"ecosystem":  id,
 	})); err != nil {
 		return 0, logErrorDB(err, "inserting application")
 	}
+	// The contract names of the conditions are full names, of the new ecosystem (gate 6)
+	developer := fmt.Sprintf(`ContractConditions("@%dDeveloperCondition")`, id)
 	if _, _, err = DBInsert(sc, `@1pages`, types.LoadMap(map[string]any{"ecosystem": idStr,
 		"name": "default_page", "app_id": appID, "value": SysParamString("default_ecosystem_page"),
-		"menu": "default_menu", "conditions": `ContractConditions("DeveloperCondition")`})); err != nil {
+		"menu": "default_menu", "conditions": developer})); err != nil {
 		return 0, logErrorDB(err, "inserting default page")
 	}
 	if _, _, err = DBInsert(sc, `@1menu`, types.LoadMap(map[string]any{"ecosystem": idStr,
-		"name": "default_menu", "value": SysParamString("default_ecosystem_menu"), "title": "default", "conditions": `ContractConditions("DeveloperCondition")`})); err != nil {
+		"name": "default_menu", "value": SysParamString("default_ecosystem_menu"), "title": "default", "conditions": developer})); err != nil {
 		return 0, logErrorDB(err, "inserting default menu")
 	}
 

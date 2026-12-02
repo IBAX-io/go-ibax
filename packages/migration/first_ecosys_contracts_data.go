@@ -57,7 +57,7 @@ VALUES
         $result = $control["control_mode"]
     }
 }
-', '1', 'ContractConditions("MainCondition")', '1', '1'),
+', '1', 'ContractConditions("@1MainCondition")', '1', '1'),
 	(next_id('1_contracts'), 'AccessVoteTempRun', 'contract AccessVoteTempRun {
     data {
         ContractAccept string "optional"
@@ -83,7 +83,7 @@ VALUES
         CallContract("@1VotingTemplateRun",temp)
     }
 }
-', '1', 'ContractConditions("MainCondition")', '1', '1'),
+', '1', 'ContractConditions("@1MainCondition")', '1', '1'),
 	(next_id('1_contracts'), 'BftEvidence', '// BftEvidence takes the evidence that a validator of a chain of the BFT consensus signed two
 // conflicting messages (F18 design 4.5). A validator signs it with the key of its node, for no fee.
 // The node checks the evidence and stops the validator from the next height, then the vote of the
@@ -108,7 +108,7 @@ contract BftEvidence {
         $result = review
     }
 }
-', '1', 'ContractConditions("MainCondition")', '1', '1'),
+', '1', 'ContractConditions("@1MainCondition")', '1', '1'),
 	(next_id('1_contracts'), 'BindWallet', 'contract BindWallet {
 	data {
 		Id  int
@@ -126,7 +126,7 @@ contract BftEvidence {
 		BndWallet($Id, $ecosystem_id)
 	}
 }
-', '1', 'ContractConditions("MainCondition")', '1', '1'),
+', '1', 'ContractConditions("@1MainCondition")', '1', '1'),
 	(next_id('1_contracts'), 'CallDelayedContract', 'contract CallDelayedContract {
 	data {
         Id int
@@ -169,7 +169,7 @@ contract BftEvidence {
 		CallContract($cur["contract"], params)
 	}
 }
-', '1', 'ContractConditions("MainCondition")', '1', '1'),
+', '1', 'ContractConditions("@1MainCondition")', '1', '1'),
 	(next_id('1_contracts'), 'CheckNodesBan', 'contract CheckNodesBan {
     func getPermission() {
         var array_permissions array result i int prevContract string
@@ -210,7 +210,7 @@ contract BftEvidence {
         UpdateNodesBan($block_time)
     }
 }
-', '1', 'ContractConditions("MainCondition")', '1', '1'),
+', '1', 'ContractConditions("@1MainCondition")', '1', '1'),
 	(next_id('1_contracts'), 'DAODecisionCondition', '// This contract is used to set the rights of an ecosystem in the "DAO" control mode (control_mode 2):
 // only the contracts that an accepted system voting (type 2) runs have them.
 // @1VotingDecisionCheck marks a system voting as being executed before it runs the contract of the
@@ -226,7 +226,7 @@ contract DAODecisionCondition {
         }
     }
 }
-', '1', 'ContractConditions("MainCondition")', '1', '1'),
+', '1', 'ContractConditions("@1MainCondition")', '1', '1'),
 	(next_id('1_contracts'), 'EditAppParam', 'contract EditAppParam {
     data {
         Id int
@@ -257,7 +257,7 @@ contract DAODecisionCondition {
         }
     }
 }
-', '1', 'ContractConditions("MainCondition")', '1', '1'),
+', '1', 'ContractConditions("@1MainCondition")', '1', '1'),
 	(next_id('1_contracts'), 'EditApplication', 'contract EditApplication {
     data {
         ApplicationId int
@@ -284,7 +284,7 @@ contract DAODecisionCondition {
         }
     }
 }
-', '1', 'ContractConditions("MainCondition")', '1', '1'),
+', '1', 'ContractConditions("@1MainCondition")', '1', '1'),
 	(next_id('1_contracts'), 'EditColumn', 'contract EditColumn {
     data {
         TableName string
@@ -300,7 +300,7 @@ contract DAODecisionCondition {
         PermColumn($TableName, $Name, $Permissions)
     }
 }
-', '1', 'ContractConditions("MainCondition")', '1', '1'),
+', '1', 'ContractConditions("@1MainCondition")', '1', '1'),
 	(next_id('1_contracts'), 'EditContract', 'contract EditContract {
     data {
         Id int
@@ -331,7 +331,7 @@ contract DAODecisionCondition {
         UpdateContract($Id, $Value, $Conditions, $recipient, $cur["token_id"])
     }
 }
-', '1', 'ContractConditions("MainCondition")', '1', '1'),
+', '1', 'ContractConditions("@1MainCondition")', '1', '1'),
 	(next_id('1_contracts'), 'EditLang', 'contract EditLang {
     data {
         Id int
@@ -347,7 +347,7 @@ contract DAODecisionCondition {
         EditLanguage($Id, $lang["name"], $Trans)
     }
 }
-', '1', 'ContractConditions("MainCondition")', '1', '1'),
+', '1', 'ContractConditions("@1MainCondition")', '1', '1'),
 	(next_id('1_contracts'), 'EditMenu', 'contract EditMenu {
     data {
         Id int
@@ -382,7 +382,7 @@ contract DAODecisionCondition {
         }            
     }
 }
-', '1', 'ContractConditions("MainCondition")', '1', '1'),
+', '1', 'ContractConditions("@1MainCondition")', '1', '1'),
 	(next_id('1_contracts'), 'EditPage', 'contract EditPage {
     data {
         Id int
@@ -442,7 +442,7 @@ contract DAODecisionCondition {
         }
     }
 }
-', '1', 'ContractConditions("MainCondition")', '1', '1'),
+', '1', 'ContractConditions("@1MainCondition")', '1', '1'),
 	(next_id('1_contracts'), 'EditParameter', 'contract EditParameter {
     data {
         Id int
@@ -498,7 +498,7 @@ contract DAODecisionCondition {
         }
     }
 }
-', '1', 'ContractConditions("MainCondition")', '1', '1'),
+', '1', 'ContractConditions("@1MainCondition")', '1', '1'),
 	(next_id('1_contracts'), 'EditSnippet', 'contract EditSnippet {
     data {
         Id int
@@ -529,7 +529,7 @@ contract DAODecisionCondition {
         }
     }
 }
-', '1', 'ContractConditions("MainCondition")', '1', '1'),
+', '1', 'ContractConditions("@1MainCondition")', '1', '1'),
 	(next_id('1_contracts'), 'EditTable', 'contract EditTable {
     data {
         Name string
@@ -569,7 +569,7 @@ contract DAODecisionCondition {
         PermTable($Name, JSONEncode($Permissions))
     }
 }
-', '1', 'ContractConditions("MainCondition")', '1', '1'),
+', '1', 'ContractConditions("@1MainCondition")', '1', '1'),
 	(next_id('1_contracts'), 'HonorNodeCondition', 'contract HonorNodeCondition {
 	conditions {
 		var account_key int
@@ -580,7 +580,7 @@ contract DAODecisionCondition {
 		warning "HonorNodeCondition: Sorry, you do not have access to this action"
 	}
 }
-', '1', 'ContractConditions("MainCondition")', '1', '1'),
+', '1', 'ContractConditions("@1MainCondition")', '1', '1'),
 	(next_id('1_contracts'), 'Import', 'contract Import {
     data {
         Data string
@@ -654,7 +654,7 @@ contract DAODecisionCondition {
         // Println(Sprintf("> time: %v", $time))
     }
 }
-', '1', 'ContractConditions("MainCondition")', '1', '1'),
+', '1', 'ContractConditions("@1MainCondition")', '1', '1'),
 	(next_id('1_contracts'), 'ImportUpload', 'contract ImportUpload {
     data {
         Data file
@@ -761,7 +761,7 @@ contract DAODecisionCondition {
         }
     }
 }
-', '1', 'ContractConditions("MainCondition")', '1', '1'),
+', '1', 'ContractConditions("@1MainCondition")', '1', '1'),
 	(next_id('1_contracts'), 'NewAppParam', 'contract NewAppParam {
     data {
         ApplicationId int
@@ -787,7 +787,7 @@ contract DAODecisionCondition {
               conditions: $Conditions})
     }
 }
-', '1', 'ContractConditions("MainCondition")', '1', '1'),
+', '1', 'ContractConditions("@1MainCondition")', '1', '1'),
 	(next_id('1_contracts'), 'NewApplication', 'contract NewApplication {
     data {
         Name string
@@ -810,7 +810,7 @@ contract DAODecisionCondition {
         $result = DBInsert("applications", {name: $Name,conditions: $Conditions})
     }
 }
-', '1', 'ContractConditions("MainCondition")', '1', '1'),
+', '1', 'ContractConditions("@1MainCondition")', '1', '1'),
 	(next_id('1_contracts'), 'NewBadBlock', 'contract NewBadBlock {
 	data {
 		ProducerNodeID int
@@ -824,7 +824,7 @@ contract DAODecisionCondition {
             block_id: $BlockID, "timestamp block_time": $Timestamp, reason: $Reason})
 	}
 }
-', '1', 'ContractConditions("MainCondition")', '1', '1'),
+', '1', 'ContractConditions("@1MainCondition")', '1', '1'),
 	(next_id('1_contracts'), 'NewContract', 'contract NewContract {
     data {
         ApplicationId int
@@ -862,7 +862,7 @@ contract DAODecisionCondition {
         return SysParamInt("contract_price")
     }
 }
-', '1', 'ContractConditions("MainCondition")', '1', '1'),
+', '1', 'ContractConditions("@1MainCondition")', '1', '1'),
 	(next_id('1_contracts'), 'NewEcosystem', 'contract NewEcosystem {
 	data {
 		Name  string
@@ -871,7 +871,7 @@ contract DAODecisionCondition {
 		$result = CreateEcosystem($key_id, $Name)
 	}
 }
-', '1', 'ContractConditions("MainCondition")', '1', '1'),
+', '1', 'ContractConditions("@1MainCondition")', '1', '1'),
 	(next_id('1_contracts'), 'NewLang', 'contract NewLang {
     data {
         ApplicationId int
@@ -895,7 +895,7 @@ contract DAODecisionCondition {
         CreateLanguage($Name, $Trans)
     }
 }
-', '1', 'ContractConditions("MainCondition")', '1', '1'),
+', '1', 'ContractConditions("@1MainCondition")', '1', '1'),
 	(next_id('1_contracts'), 'NewMenu', 'contract NewMenu {
     data {
         Name string
@@ -919,7 +919,7 @@ contract DAODecisionCondition {
         return SysParamInt("menu_price")
     }
 }
-', '1', 'ContractConditions("MainCondition")', '1', '1'),
+', '1', 'ContractConditions("@1MainCondition")', '1', '1'),
 	(next_id('1_contracts'), 'NewPage', 'contract NewPage {
     data {
         ApplicationId int
@@ -974,7 +974,7 @@ contract DAODecisionCondition {
         return SysParamInt("page_price")
     }
 }
-', '1', 'ContractConditions("MainCondition")', '1', '1'),
+', '1', 'ContractConditions("@1MainCondition")', '1', '1'),
 	(next_id('1_contracts'), 'NewParameter', 'contract NewParameter {
     data {
         Name string
@@ -1001,7 +1001,7 @@ contract DAODecisionCondition {
         DBInsert("@1parameters", {"name": $Name, "value": $Value, "conditions": $Conditions, "ecosystem": $ecosystem_id})
     }
 }
-', '1', 'ContractConditions("MainCondition")', '1', '1'),
+', '1', 'ContractConditions("@1MainCondition")', '1', '1'),
 	(next_id('1_contracts'), 'NewSnippet', 'contract NewSnippet {
     data {
         ApplicationId int
@@ -1027,7 +1027,7 @@ contract DAODecisionCondition {
               app_id: $ApplicationId})
     }
 }
-', '1', 'ContractConditions("MainCondition")', '1', '1'),
+', '1', 'ContractConditions("@1MainCondition")', '1', '1'),
 	(next_id('1_contracts'), 'NewTable', 'contract NewTable {
     data {
         ApplicationId int
@@ -1049,7 +1049,7 @@ contract DAODecisionCondition {
         return SysParamInt("table_price")
     }
 }
-', '1', 'ContractConditions("MainCondition")', '1', '1'),
+', '1', 'ContractConditions("@1MainCondition")', '1', '1'),
 	(next_id('1_contracts'), 'NewUser', 'contract NewUser {
     data {
         NewPubkey string "optional"
@@ -1143,7 +1143,7 @@ contract DAODecisionCondition {
         DBInsert("@1history", h)
     }
 }
-', '1', 'ContractConditions("NodeOwnerCondition")', '1', '1'),
+', '1', 'ContractConditions("@1NodeOwnerCondition")', '1', '1'),
 	(next_id('1_contracts'), 'NodeOwnerCondition', 'contract NodeOwnerCondition {
 	conditions {
         $raw_honor_nodes = SysParamString("honor_nodes")
@@ -1163,7 +1163,7 @@ contract DAODecisionCondition {
         }
 	}
 }
-', '1', 'ContractConditions("MainCondition")', '1', '1'),
+', '1', 'ContractConditions("@1MainCondition")', '1', '1'),
 	(next_id('1_contracts'), 'NotificationsClose', 'contract NotificationsClose {
     data {
         NotificationId int
@@ -1200,7 +1200,7 @@ contract DAODecisionCondition {
         }
     }
 }
-', '1', 'ContractConditions("MainCondition")', '1', '1'),
+', '1', 'ContractConditions("@1MainCondition")', '1', '1'),
 	(next_id('1_contracts'), 'NotificationsProcess', 'contract NotificationsProcess {
     data {
         NotificationId int
@@ -1234,7 +1234,7 @@ contract DAODecisionCondition {
         UpdateRolesNotifications($ecosystem_id, $role)
     }
 }
-', '1', 'ContractConditions("MainCondition")', '1', '1'),
+', '1', 'ContractConditions("@1MainCondition")', '1', '1'),
 	(next_id('1_contracts'), 'NotificationsSend', 'contract NotificationsSend {
     data {
         Account string "optional"
@@ -1286,7 +1286,7 @@ contract DAODecisionCondition {
         }
     }
 }
-', '1', 'ContractConditions("MainCondition")', '1', '1'),
+', '1', 'ContractConditions("@1MainCondition")', '1', '1'),
 	(next_id('1_contracts'), 'UnbindWallet', 'contract UnbindWallet {
 	data {
 		Id         int
@@ -1308,7 +1308,7 @@ contract DAODecisionCondition {
 		UnbndWallet($Id, $ecosystem_id)
 	}
 }
-', '1', 'ContractConditions("MainCondition")', '1', '1'),
+', '1', 'ContractConditions("@1MainCondition")', '1', '1'),
 	(next_id('1_contracts'), 'UpdatePlatformParam', '// UpdatePlatformParam of the platform chain: two phases (seed hardening design, section 2).
 // While platform_param_executor is empty only the founder of ecosystem 1 changes a platform
 // parameter; once it names a contract, only that contract, as the direct caller, does.
@@ -1351,7 +1351,7 @@ contract UpdatePlatformParam {
         DBUpdatePlatformParam($Name, $Value, $Conditions)
      }
 }
-', '1', 'ContractConditions("MainCondition")', '1', '1'),
+', '1', 'ContractConditions("@1MainCondition")', '1', '1'),
 	(next_id('1_contracts'), 'UploadBinary', 'contract UploadBinary {
     data {
         ApplicationId int
@@ -1389,7 +1389,7 @@ contract UpdatePlatformParam {
         $result = $Id
     }
 }
-', '1', 'ContractConditions("MainCondition")', '1', '1'),
+', '1', 'ContractConditions("@1MainCondition")', '1', '1'),
 	(next_id('1_contracts'), 'UploadFile', 'contract UploadFile {
     data {
         ApplicationId int
@@ -1408,7 +1408,7 @@ contract UpdatePlatformParam {
         $result = $Id
     }
 }
-', '1', 'ContractConditions("MainCondition")', '1', '1'),
+', '1', 'ContractConditions("@1MainCondition")', '1', '1'),
 	(next_id('1_contracts'), 'platform_param_executor', '// The setter of platform_param_executor. The node checks the value itself: set once, to the full
 // name of a contract of ecosystem 1.
 contract platform_param_executor {
@@ -1421,5 +1421,5 @@ contract platform_param_executor {
         }
     }
 }
-', '1', 'ContractConditions("MainCondition")', '1', '1');
+', '1', 'ContractConditions("@1MainCondition")', '1', '1');
 `

@@ -9,8 +9,8 @@ var tablesDataSQL = `INSERT INTO "1_tables" ("id", "name", "permissions","column
     (next_id('1_tables'), 'contracts',
         '{
             "read": "true",
-            "insert": "ContractConditions(\"DeveloperCondition\")",
-            "update": "ContractConditions(\"DeveloperCondition\")",
+            "insert": "ContractConditions(\"@{{.Ecosystem}}DeveloperCondition\")",
+            "update": "ContractConditions(\"@{{.Ecosystem}}DeveloperCondition\")",
             "new_column": "ContractConditions(\"@1MainCondition\")"
         }',
         '{    
@@ -72,8 +72,8 @@ var tablesDataSQL = `INSERT INTO "1_tables" ("id", "name", "permissions","column
     (next_id('1_tables'), 'languages',
         '{
             "read": "true",
-            "insert": "ContractConditions(\"DeveloperCondition\")",
-            "update": "ContractConditions(\"DeveloperCondition\")",
+            "insert": "ContractConditions(\"@{{.Ecosystem}}DeveloperCondition\")",
+            "update": "ContractConditions(\"@{{.Ecosystem}}DeveloperCondition\")",
             "new_column": "ContractConditions(\"@1MainCondition\")"
         }',
         '{
@@ -88,8 +88,8 @@ var tablesDataSQL = `INSERT INTO "1_tables" ("id", "name", "permissions","column
     (next_id('1_tables'), 'menu',
         '{
             "read": "true",
-            "insert": "ContractConditions(\"DeveloperCondition\")",
-            "update": "ContractConditions(\"DeveloperCondition\")",
+            "insert": "ContractConditions(\"@{{.Ecosystem}}DeveloperCondition\")",
+            "update": "ContractConditions(\"@{{.Ecosystem}}DeveloperCondition\")",
             "delete": "ContractAccess(\"@1DeleteMenu\")",
             "new_column": "ContractConditions(\"@1MainCondition\")"
         }',
@@ -107,8 +107,8 @@ var tablesDataSQL = `INSERT INTO "1_tables" ("id", "name", "permissions","column
     (next_id('1_tables'), 'pages',
         '{
             "read": "true",
-            "insert": "ContractConditions(\"DeveloperCondition\")",
-            "update": "ContractConditions(\"DeveloperCondition\")",
+            "insert": "ContractConditions(\"@{{.Ecosystem}}DeveloperCondition\")",
+            "update": "ContractConditions(\"@{{.Ecosystem}}DeveloperCondition\")",
             "delete": "ContractAccess(\"@1DeletePage\")",
             "new_column": "ContractConditions(\"@1MainCondition\")"
         }',
@@ -129,8 +129,8 @@ var tablesDataSQL = `INSERT INTO "1_tables" ("id", "name", "permissions","column
     (next_id('1_tables'), 'snippets',
         '{
             "read": "true",
-            "insert": "ContractConditions(\"DeveloperCondition\")",
-            "update": "ContractConditions(\"DeveloperCondition\")",
+            "insert": "ContractConditions(\"@{{.Ecosystem}}DeveloperCondition\")",
+            "update": "ContractConditions(\"@{{.Ecosystem}}DeveloperCondition\")",
             "delete": "ContractAccess(\"@1DeleteSnippet\")",
             "new_column": "ContractConditions(\"@1MainCondition\")"
         }',
@@ -227,8 +227,8 @@ var tablesDataSQL = `INSERT INTO "1_tables" ("id", "name", "permissions","column
     (next_id('1_tables'), 'sections',
         '{
             "read": "true",
-            "insert": "ContractConditions(\"DeveloperCondition\")",
-            "update": "ContractConditions(\"DeveloperCondition\")",
+            "insert": "ContractConditions(\"@{{.Ecosystem}}DeveloperCondition\")",
+            "update": "ContractConditions(\"@{{.Ecosystem}}DeveloperCondition\")",
             "new_column": "ContractConditions(\"@1MainCondition\")"
         }',
         '{
@@ -244,8 +244,8 @@ var tablesDataSQL = `INSERT INTO "1_tables" ("id", "name", "permissions","column
     (next_id('1_tables'), 'applications',
         '{
             "read": "true",
-            "insert": "ContractConditions(\"DeveloperCondition\")",
-            "update": "ContractConditions(\"DeveloperCondition\")",
+            "insert": "ContractConditions(\"@{{.Ecosystem}}DeveloperCondition\")",
+            "update": "ContractConditions(\"@{{.Ecosystem}}DeveloperCondition\")",
             "new_column": "ContractConditions(\"@1MainCondition\")"
         }',
         '{
@@ -278,7 +278,7 @@ var tablesDataSQL = `INSERT INTO "1_tables" ("id", "name", "permissions","column
     (next_id('1_tables'), 'parameters',
         '{
             "read": "true",
-            "insert": "ContractConditions(\"DeveloperCondition\")",
+            "insert": "ContractConditions(\"@{{.Ecosystem}}DeveloperCondition\")",
             "update": "ContractAccess(\"@1EditParameter\")",
             "new_column": "ContractConditions(\"@1MainCondition\")"
         }',
@@ -294,7 +294,7 @@ var tablesDataSQL = `INSERT INTO "1_tables" ("id", "name", "permissions","column
     (next_id('1_tables'), 'app_params',
         '{
             "read": "true",
-            "insert": "ContractConditions(\"DeveloperCondition\")",
+            "insert": "ContractConditions(\"@{{.Ecosystem}}DeveloperCondition\")",
             "update": "ContractAccess(\"@1EditAppParam\")",
             "new_column": "ContractConditions(\"@1MainCondition\")"
         }',
@@ -327,7 +327,7 @@ var tablesDataSQL = `INSERT INTO "1_tables" ("id", "name", "permissions","column
 	(next_id('1_tables'), 'views',
         '{
             "read": "true",
-            "insert": "ContractConditions(\"DeveloperCondition\")",
+            "insert": "ContractConditions(\"@{{.Ecosystem}}DeveloperCondition\")",
             "update": "false",
             "new_column": "false"
         }',

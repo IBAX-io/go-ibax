@@ -60,3 +60,19 @@ func TestLoadSource(t *testing.T) {
 		AppID:      "5",
 	}, source)
 }
+
+func TestFullNames(t *testing.T) {
+	for in, want := range map[string]string{
+		`ContractConditions("MainCondition")`:                    `ContractConditions("@1MainCondition")`,
+		`ContractConditions("@1DeveloperCondition")`:             `ContractConditions("@1DeveloperCondition")`,
+		`ContractAccess("A", "@1B") || ContractConditions ("C")`: `ContractAccess("@1A", "@1B") || ContractConditions ("@1C")`,
+		`$x == "A"`: `$x == "A"`,
+	} {
+		if got := fullNames(in, "1"); got != want {
+			t.Errorf("%s: got %s, want %s", in, got, want)
+		}
+	}
+	if got := fullNames(`ContractConditions("MainCondition")`, "{{.Ecosystem}}"); got != `ContractConditions("@{{.Ecosystem}}MainCondition")` {
+		t.Errorf("template: got %s", got)
+	}
+}

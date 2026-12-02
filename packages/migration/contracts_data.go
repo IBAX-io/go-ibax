@@ -40,7 +40,7 @@ contract DeveloperCondition {
         }
     }
 }
-', '{{.Ecosystem}}', 'ContractConditions("MainCondition")', '{{.AppID}}', '{{.Ecosystem}}'),
+', '{{.Ecosystem}}', 'ContractConditions("@{{.Ecosystem}}MainCondition")', '{{.AppID}}', '{{.Ecosystem}}'),
 	(next_id('1_contracts'), 'MainCondition', 'contract MainCondition {
     func chooseControl(){
         $control = DBFind("@1ecosystems").Where({"id":$ecosystem_id,"control_mode":{"$in":["1","2"]}}).Row()
@@ -60,5 +60,5 @@ contract DeveloperCondition {
 		}
 	}
 }
-', '{{.Ecosystem}}', 'ContractConditions("MainCondition")', '{{.AppID}}', '{{.Ecosystem}}');
+', '{{.Ecosystem}}', 'ContractConditions("@{{.Ecosystem}}MainCondition")', '{{.AppID}}', '{{.Ecosystem}}');
 `
