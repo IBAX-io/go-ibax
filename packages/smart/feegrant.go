@@ -40,3 +40,24 @@ func checkEngineColumns(table string, columns []string) error {
 	}
 	return nil
 }
+
+var errFeeGrantWriter = errors.New("fee_grant_writers names a contract that is not of ecosystem 1 or does not exist")
+
+// checkFeeGrantWriters refuses a new value of fee_grant_writers unless it names, comma separated and
+// each once, existing contracts of ecosystem 1 by their full names: a writer is matched by the name
+// of the contract running (syspar.IsFeeGrantWriter), and a short name would not say whose contract
+// it is. exists tells whether the contract of a full name is deployed.
+func checkFeeGrantWriters(value string, exists func(name string) bool) error {
+	seen := map[string]bool{}
+	for name := range strings.SplitSeq(value, ",") {
+		name = strings.TrimSpace(name)
+		if !strings.HasPrefix(name, "@1") || len(name) == 2 || !exists(name) {
+			return fmt.Errorf("%w: %q", errFeeGrantWriter, name)
+		}
+		if seen[name] {
+			return fmt.Errorf("fee_grant_writers names %s twice", name)
+		}
+		seen[name] = true
+	}
+	return nil
+}
