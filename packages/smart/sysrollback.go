@@ -195,7 +195,7 @@ func SysRollbackEcosystem(dbTx *sqldb.DbTransaction, sysData SysRollData) error 
 		}
 	}
 	if sysData.ID == 1 {
-		tables = append(tables, `node_ban_logs`, `bad_blocks`, `bft_evidence`, `bft_reviews`, `platform_parameters`, `ecosystems`)
+		tables = append(tables, `node_ban_logs`, `bad_blocks`, `bft_evidence`, `bft_reviews`, `fee_grants`, `ecosystem_wallets`, `fee_categories`, `platform_parameters`, `ecosystems`)
 		for _, name := range tables {
 			err := dbTx.DropTable(fmt.Sprintf("%d_%s", sysData.ID, name))
 			if err != nil {

@@ -189,6 +189,7 @@ func EmbedFuncs(vt script.VMType) map[string]any {
 		"Contains":                     strings.Contains,
 		"ContractAccess":               ContractAccess,
 		"RoleAccess":                   RoleAccess,
+		"FeeGrantWriter":               FeeGrantWriter,
 		"ContractConditions":           ContractConditions,
 		"CallContractAs":               CallContractAs,
 		"BftApplyEvidence":             BftApplyEvidence,
@@ -386,6 +387,20 @@ func ContractAccess(sc *SmartContract, names ...any) bool {
 					}
 				}
 			}
+		}
+	}
+	return false
+}
+
+// FeeGrantWriter tells whether the contract that writes, the innermost contract called by name, is
+// one of fee_grant_writers: the permission of the fee grants and the fee categories (B6 design 4)
+func FeeGrantWriter(sc *SmartContract) bool {
+	if conf.Config.FuncBench {
+		return true
+	}
+	for i := len(sc.TxContract.StackCont) - 1; i >= 0; i-- {
+		if name, ok := sc.TxContract.StackCont[i].(string); ok && strings.HasPrefix(name, `@`) {
+			return syspar.IsFeeGrantWriter(name)
 		}
 	}
 	return false

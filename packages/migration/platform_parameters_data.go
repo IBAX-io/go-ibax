@@ -37,5 +37,6 @@ INSERT INTO "1_platform_parameters" ("id","name", "value", "conditions") VALUES
 	(next_id('1_platform_parameters'),'bft_consensus', '0', 'false'),
 	(next_id('1_platform_parameters'),'platform_param_executor', '', 'ContractAccess("@1UpdatePlatformParam")'),
 	(next_id('1_platform_parameters'),'pay_free_contract', '@1CallDelayedContract,@1CheckNodesBan,@1NewUser', 'ContractAccess("@1UpdatePlatformParam")'),
+	(next_id('1_platform_parameters'),'fee_grant_writers', '', 'ContractAccess("@1UpdatePlatformParam")'),
     (next_id('1_platform_parameters'),'local_node_ban_time', '60', 'ContractAccess("@1UpdatePlatformParam")');
 `

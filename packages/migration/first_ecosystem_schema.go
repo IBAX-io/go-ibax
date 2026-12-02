@@ -85,6 +85,33 @@ var sqlFirstEcosystemSchema = `
 		t.Column("validators", "bigint", {"default": "0"})
 		t.Column("quorum", "bigint", {"default": "0"})
 	{{footer "primary" "unique(evidence_id)" "index(public_key)" "index(status)"}}
+
+	{{head "1_fee_grants"}}
+		t.Column("id", "bigint", {"default": "0"})
+		t.Column("payer", "bigint", {"default": "0"})
+		t.Column("identity", "string", {"default": "", "size":255})
+		t.Column("account", "bigint", {"default": "0"})
+		t.Column("categories", "bigint", {"default_raw": "'0' CHECK (categories >= 0)"})
+		t.Column("period_seconds", "bigint", {"default_raw": "'1' CHECK (period_seconds >= 1)"})
+		t.Column("period_limit", "decimal(30)", {"default_raw": "'0' CHECK (period_limit >= 0)"})
+		t.Column("token_period_limit", "decimal(30)", {"default_raw": "'0' CHECK (token_period_limit >= 0)"})
+		t.Column("expires_at", "bigint", {"default_raw": "'0' CHECK (expires_at >= 0)"})
+		t.Column("suspended", "bigint", {"default_raw": "'0' CHECK (suspended IN (0, 1))"})
+		t.Column("period", "bigint", {"default": "0"})
+		t.Column("used", "decimal(30)", {"default_raw": "'0' CHECK (used >= 0)"})
+		t.Column("token_used", "decimal(30)", {"default_raw": "'0' CHECK (token_used >= 0)"})
+	{{footer "primary" "unique(payer, identity)" "unique(payer, account)"}}
+
+	{{head "1_ecosystem_wallets"}}
+		t.Column("ecosystem", "bigint", {"default": "0"})
+		t.Column("id", "bigint", {"default": "0"})
+	{{footer "primary(ecosystem)" "unique(id)"}}
+
+	{{head "1_fee_categories"}}
+		t.Column("id", "bigint", {"default": "0"})
+		t.Column("contract", "bigint", {"default": "0"})
+		t.Column("category", "bigint", {"default_raw": "'0' CHECK (category >= 0 AND category <= 62)"})
+	{{footer "primary" "unique(contract)"}}
 `
 
 var sqlFirstEcosystemCommon = `

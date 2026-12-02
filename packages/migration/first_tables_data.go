@@ -135,6 +135,57 @@ INSERT INTO "1_tables" ("id", "name", "permissions","columns", "conditions") VAL
         }',
         'false'
     ),
+    (next_id('1_tables'), 'fee_grants',
+        '{
+            "read": "true",
+            "insert": "FeeGrantWriter()",
+            "update": "FeeGrantWriter()",
+            "delete": "FeeGrantWriter()",
+            "new_column": "false"
+        }',
+        '{
+            "payer": "FeeGrantWriter()",
+            "identity": "FeeGrantWriter()",
+            "account": "FeeGrantWriter()",
+            "categories": "FeeGrantWriter()",
+            "period_seconds": "FeeGrantWriter()",
+            "period_limit": "FeeGrantWriter()",
+            "token_period_limit": "FeeGrantWriter()",
+            "expires_at": "FeeGrantWriter()",
+            "suspended": "FeeGrantWriter()",
+            "period": "false",
+            "used": "false",
+            "token_used": "false"
+        }',
+        'false'
+    ),
+    (next_id('1_tables'), 'ecosystem_wallets',
+        '{
+            "read": "true",
+            "insert": "false",
+            "update": "false",
+            "new_column": "false"
+        }',
+        '{
+            "ecosystem": "false",
+            "id": "false"
+        }',
+        'false'
+    ),
+    (next_id('1_tables'), 'fee_categories',
+        '{
+            "read": "true",
+            "insert": "FeeGrantWriter()",
+            "update": "FeeGrantWriter()",
+            "delete": "FeeGrantWriter()",
+            "new_column": "false"
+        }',
+        '{
+            "contract": "FeeGrantWriter()",
+            "category": "FeeGrantWriter()"
+        }',
+        'false'
+    ),
     (next_id('1_tables'), 'time_zones',
         '{
             "read": "true",

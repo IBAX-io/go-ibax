@@ -12,6 +12,8 @@ import (
 // no constructor of script.ExtCall covers
 func ExtCallOf(fn any) script.ExtCall {
 	switch f := fn.(type) {
+	case func(*SmartContract) bool:
+		return script.ExtCall1R1(f)
 	case func(*SmartContract) map[string]string:
 		return script.ExtCall1R1(f)
 	case func(*SmartContract) string:

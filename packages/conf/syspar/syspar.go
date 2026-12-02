@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -101,6 +102,9 @@ const (
 	// PlatformParamExecutor is empty while the founder of ecosystem 1 changes the platform
 	// parameters; set once, it names the one contract that calls @1UpdatePlatformParam
 	PlatformParamExecutor = "platform_param_executor"
+	// FeeGrantWriters are the contracts, comma separated, that may write the fee grants and the
+	// fee categories (B6 design 4)
+	FeeGrantWriters = "fee_grant_writers"
 )
 
 var (
@@ -606,6 +610,19 @@ func SysString(name string) string {
 	ret := cache[name]
 	mutex.RUnlock()
 	return ret
+}
+
+// IsFeeGrantWriter tells whether fee_grant_writers names the contract
+func IsFeeGrantWriter(contract string) bool {
+	if contract == "" {
+		return false
+	}
+	for name := range strings.SplitSeq(SysString(FeeGrantWriters), ",") {
+		if strings.TrimSpace(name) == contract {
+			return true
+		}
+	}
+	return false
 }
 
 // GetRbBlocks1 is returns RbBlocks1
