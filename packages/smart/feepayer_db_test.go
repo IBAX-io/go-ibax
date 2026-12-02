@@ -1,0 +1,223 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) IBAX. All rights reserved.
+ *  See LICENSE in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+package smart
+
+import (
+	"testing"
+
+	"github.com/shopspring/decimal"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+
+	"github.com/IBAX-io/go-ibax/packages/common/crypto"
+	"github.com/IBAX-io/go-ibax/packages/conf/syspar"
+	"github.com/IBAX-io/go-ibax/packages/converter"
+	"github.com/IBAX-io/go-ibax/packages/script"
+	"github.com/IBAX-io/go-ibax/packages/storage/sqldb"
+	"github.com/IBAX-io/go-ibax/packages/types"
+)
+
+const (
+	feeSigner    = int64(7101)
+	feeWallet    = int64(7201)
+	feeValidator = int64(7301)
+	feeContract  = int64(7401)
+	feeToken     = int64(7501)
+	feeBlockTime = int64(1_000_000)
+)
+
+var feeSignerPub = []byte{7, 1, 0, 1}
+
+// feeDB is the database of a node with ecosystem 1, the token ecosystem feeToken of the fee mode
+// feeMode (none for ""), a signer without funds, a wallet of the token ecosystem holding amount in
+// both, and the contract feeContract of the category 0
+func feeDB(t *testing.T, feeMode string, amount int64) (*gorm.DB, *sqldb.DbTransaction) {
+	tx, dbTx := feeTestTx(t)
+	var mode any
+	if feeMode != "" {
+		mode = feeMode
+	}
+	exec := func(q string, args ...any) { t.Helper(); require.NoError(t, tx.Exec(q, args...).Error) }
+	exec(`INSERT INTO "1_ecosystems" (id, name, digits, token_symbol, fee_mode_info) VALUES (?, 'b6 token', 6, 'TOK', ?)`, feeToken, mode)
+	for _, e := range []int64{1, feeToken} {
+		exec(`INSERT INTO "1_keys" (id, account, pub, amount, ecosystem) VALUES (?, ?, ?, 0, ?)`,
+			feeSigner, converter.AddressToString(feeSigner), feeSignerPub, e)
+		exec(`INSERT INTO "1_keys" (id, account, pub, amount, ecosystem, conditions) VALUES (?, ?, '', ?, ?, '@1MainCondition')`,
+			feeWallet, converter.AddressToString(feeWallet), amount, e)
+	}
+	exec(`INSERT INTO "1_ecosystem_wallets" (ecosystem, id) VALUES (?, ?)`, feeToken, feeWallet)
+	exec(`INSERT INTO "1_fee_categories" (id, contract, category) VALUES (1, ?, 0)`, feeContract)
+	require.NoError(t, syspar.SysUpdate(dbTx))
+	require.NoError(t, syspar.SysTableColType(dbTx))
+	return tx, dbTx
+}
+
+// feeGrant grants the signer the fees of the category 0 of the wallet, within the limits per
+// period of 100 seconds
+func feeGrant(t *testing.T, tx *gorm.DB, limit, tokenLimit int64) {
+	require.NoError(t, tx.Exec(`INSERT INTO "1_fee_grants" (id, payer, identity, account, categories, period_seconds,
+		period_limit, token_period_limit) VALUES (1, ?, 'b6', ?, 1, 100, ?, ?)`, feeWallet, feeSigner, limit, tokenLimit).Error)
+}
+
+// feeRun is the transaction of the signer in the token ecosystem calling the contract feeContract
+func feeRun(dbTx *sqldb.DbTransaction) *SmartContract {
+	return &SmartContract{
+		DbTransaction: dbTx,
+		Key:           &sqldb.Key{ID: feeSigner, PublicKey: feeSignerPub},
+		VM:            script.GetVM(),
+		Hash:          crypto.Hash([]byte("a sponsored transaction")),
+		Timestamp:     feeBlockTime,
+		TxSize:        200,
+		TxUsedCost:    decimal.NewFromInt(1000),
+		BlockHeader:   &types.BlockHeader{BlockId: 2, KeyId: feeValidator, Timestamp: feeBlockTime},
+		TxContract: &Contract{Name: "@1Sponsored", Block: &script.CodeBlock{Info: &script.ContractInfo{
+			Name: "@1Sponsored", Owner: &script.OwnerInfo{TableID: feeContract}}}},
+		TxSmart: &types.SmartTransaction{Header: &types.Header{KeyID: feeSigner, EcosystemID: feeToken}},
+	}
+}
+
+func feeAmount(t *testing.T, tx *gorm.DB, eco, id int64) decimal.Decimal {
+	var s string
+	require.NoError(t, tx.Raw(`SELECT amount::text FROM "1_keys" WHERE id = ? AND ecosystem = ?`, id, eco).Scan(&s).Error)
+	return decimal.RequireFromString(s)
+}
+
+func feeUsage(t *testing.T, tx *gorm.DB) (period int64, used, tokenUsed decimal.Decimal) {
+	var row struct {
+		Period          int64
+		Used, TokenUsed string
+	}
+	require.NoError(t, tx.Raw(`SELECT period, used::text, token_used::text FROM "1_fee_grants" WHERE id = 1`).Scan(&row).Error)
+	return row.Period, decimal.RequireFromString(row.Used), decimal.RequireFromString(row.TokenUsed)
+}
+
+// TestFeeSignerPays (B6 T1): with no grant, a signer without funds is refused before the contract
+// runs, as it was before B6
+func TestFeeSignerPays(t *testing.T) {
+	_, dbTx := feeDB(t, "", 1e15)
+	sc := feeRun(dbTx)
+	err := sc.prepareMultiPay()
+	require.ErrorContains(t, err, "current balance is not enough")
+}
+
+// TestFeeGrantPays (B6 T3, T5): under a grant the wallet pays the fee of the signer, which keeps its
+// balance, and the usage of the grant in the period of the block is what the wallet paid
+func TestFeeGrantPays(t *testing.T) {
+	tx, dbTx := feeDB(t, "", 1e15)
+	feeGrant(t, tx, 1e15, 0)
+	sc := feeRun(dbTx)
+	require.NoError(t, sc.prepareMultiPay())
+	require.Len(t, sc.multiPays, 1)
+	require.Equal(t, feeWallet, sc.multiPays[0].FromID)
+	require.NoError(t, sc.payContract(false))
+	paid := decimal.NewFromInt(1e15).Sub(feeAmount(t, tx, 1, feeWallet))
+	require.True(t, paid.IsPositive(), "the wallet paid")
+	require.True(t, feeAmount(t, tx, 1, feeSigner).IsZero(), "the signer paid nothing")
+	period, used, tokenUsed := feeUsage(t, tx)
+	require.Equal(t, feeBlockTime/100, period)
+	require.Equal(t, paid.String(), used.String())
+	require.True(t, tokenUsed.IsZero())
+	var senders []int64
+	require.NoError(t, tx.Raw(`SELECT DISTINCT sender_id FROM "1_history" WHERE txhash = ?`, sc.Hash).Scan(&senders).Error)
+	require.Equal(t, []int64{feeWallet}, senders, "the history names the wallet as the sender")
+
+	// a second transaction adds to the usage of the period
+	sc = feeRun(dbTx)
+	require.NoError(t, sc.prepareMultiPay())
+	require.NoError(t, sc.payContract(false))
+	_, used, _ = feeUsage(t, tx)
+	require.Equal(t, paid.Mul(decimal.NewFromInt(2)).String(), used.String())
+}
+
+// TestFeeGrantPenalty (B6 T7): a contract that fails is charged as a penalty, which the wallet pays
+// and the grant counts
+func TestFeeGrantPenalty(t *testing.T) {
+	tx, dbTx := feeDB(t, "", 1e15)
+	feeGrant(t, tx, 1e15, 0)
+	sc := feeRun(dbTx)
+	require.NoError(t, sc.prepareMultiPay())
+	require.NoError(t, sc.payContract(true))
+	paid := decimal.NewFromInt(1e15).Sub(feeAmount(t, tx, 1, feeWallet))
+	require.True(t, paid.IsPositive())
+	_, used, _ := feeUsage(t, tx)
+	require.Equal(t, paid.String(), used.String())
+	require.True(t, feeAmount(t, tx, 1, feeSigner).IsZero())
+}
+
+// TestFeeGrantQuota (B6 T4): a transaction whose least fee is beyond what the grant has left of its
+// period is left out; the usage of an earlier period is not counted, and the write starts the new
+// period from what the wallet paid
+func TestFeeGrantQuota(t *testing.T) {
+	tx, dbTx := feeDB(t, "", 1e15)
+	feeGrant(t, tx, 1e15, 0)
+	sc := feeRun(dbTx)
+	require.NoError(t, sc.prepareMultiPay())
+	least, _, _ := FeeLeast(sc.feePayer, sc.multiPays)
+	require.Len(t, least, 1)
+
+	// the limit is one below the least fee
+	require.NoError(t, tx.Exec(`UPDATE "1_fee_grants" SET period_limit = ?`, least[0].Amount.Sub(decimal.NewFromInt(1)).String()).Error)
+	require.ErrorIs(t, feeRun(dbTx).prepareMultiPay(), ErrFeeGrantQuota)
+
+	// the limit is the least fee, of which the period used one
+	require.NoError(t, tx.Exec(`UPDATE "1_fee_grants" SET period_limit = ?, period = ?, used = 1`,
+		least[0].Amount.String(), feeBlockTime/100).Error)
+	require.ErrorIs(t, feeRun(dbTx).prepareMultiPay(), ErrFeeGrantQuota)
+
+	// the usage is of the period before
+	require.NoError(t, tx.Exec(`UPDATE "1_fee_grants" SET period = ?, used = ?`, feeBlockTime/100-1, least[0].Amount.String()).Error)
+	sc = feeRun(dbTx)
+	require.NoError(t, sc.prepareMultiPay())
+	require.NoError(t, sc.payContract(false))
+	paid := decimal.NewFromInt(1e15).Sub(feeAmount(t, tx, 1, feeWallet))
+	period, used, _ := feeUsage(t, tx)
+	require.Equal(t, feeBlockTime/100, period)
+	require.Equal(t, paid.String(), used.String(), "the new period counts what the wallet paid in it")
+
+	// a suspended or expired grant pays nothing: the signer without funds is refused
+	require.NoError(t, tx.Exec(`UPDATE "1_fee_grants" SET period_limit = 1e15, suspended = 1`).Error)
+	require.ErrorContains(t, feeRun(dbTx).prepareMultiPay(), "current balance is not enough")
+	require.NoError(t, tx.Exec(`UPDATE "1_fee_grants" SET suspended = 0, expires_at = ?`, feeBlockTime-1).Error)
+	require.ErrorContains(t, feeRun(dbTx).prepareMultiPay(), "current balance is not enough")
+}
+
+// TestFeeGrantToken (B6 T3, T4b): in a token ecosystem whose fee mode takes the fees in the token,
+// the wallet pays both legs, the token quota bounds the token leg, and the usage of each is what the
+// wallet paid in it
+func TestFeeGrantToken(t *testing.T) {
+	mode := `{"fee_mode_detail":{"vmCost_fee":{"flag":"2","conversion_rate":"200"},"storage_fee":{"flag":"2","conversion_rate":"200"},
+		"expedite_fee":{"flag":"1","conversion_rate":"100"}},"combustion":{"flag":2,"percent":10},"follow_fuel":2}`
+	tx, dbTx := feeDB(t, mode, 1e15)
+	feeGrant(t, tx, 1e15, 1e15)
+	sc := feeRun(dbTx)
+	require.NoError(t, sc.prepareMultiPay())
+	require.Len(t, sc.multiPays, 2)
+	least, _, grantToken := FeeLeast(sc.feePayer, sc.multiPays)
+	require.Len(t, least, 2)
+	require.True(t, grantToken.IsPositive())
+	require.NoError(t, sc.payContract(false))
+	paid := decimal.NewFromInt(1e15).Sub(feeAmount(t, tx, 1, feeWallet))
+	tokenPaid := decimal.NewFromInt(1e15).Sub(feeAmount(t, tx, feeToken, feeWallet))
+	require.True(t, tokenPaid.IsPositive(), "the wallet paid in the token")
+	_, used, tokenUsed := feeUsage(t, tx)
+	require.Equal(t, paid.String(), used.String())
+	require.Equal(t, tokenPaid.String(), tokenUsed.String())
+	for _, e := range []int64{1, feeToken} {
+		require.True(t, feeAmount(t, tx, e, feeSigner).IsZero(), e)
+	}
+
+	// the token limit below the least fee in the token
+	require.NoError(t, tx.Exec(`UPDATE "1_fee_grants" SET period = 0, used = 0, token_used = 0, token_period_limit = ?`,
+		grantToken.Sub(decimal.NewFromInt(1)).String()).Error)
+	require.ErrorIs(t, feeRun(dbTx).prepareMultiPay(), ErrFeeGrantQuota)
+}
+
+// TestFeeGrantFunds (B6 T3): a wallet without the least fee is refused as a signer is
+func TestFeeGrantFunds(t *testing.T) {
+	tx, dbTx := feeDB(t, "", 0)
+	feeGrant(t, tx, 1e15, 0)
+	require.ErrorContains(t, feeRun(dbTx).prepareMultiPay(), "current balance is not enough")
+}

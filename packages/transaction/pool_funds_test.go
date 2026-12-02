@@ -14,6 +14,7 @@ import (
 
 	"github.com/IBAX-io/go-ibax/packages/script"
 	"github.com/IBAX-io/go-ibax/packages/smart"
+	"github.com/IBAX-io/go-ibax/packages/storage/sqldb"
 	"github.com/IBAX-io/go-ibax/packages/types"
 )
 
@@ -22,13 +23,52 @@ type fakeLedger struct {
 	limits   map[fundsBucket]decimal.Decimal
 	counts   map[fundsBucket]int64
 	signers  map[fundsBucket]signerRow
+	wallets  map[int64]int64
+	grants   map[[2]int64]*sqldb.FeeGrant
+	cats     map[int64]int64
+	ecos     map[int64]*sqldb.Ecosystem
 	reads    int
 	err      error
 }
 
 func newFakeLedger() *fakeLedger {
 	return &fakeLedger{balances: map[fundsBucket]decimal.Decimal{}, limits: map[fundsBucket]decimal.Decimal{},
-		counts: map[fundsBucket]int64{}, signers: map[fundsBucket]signerRow{}}
+		counts: map[fundsBucket]int64{}, signers: map[fundsBucket]signerRow{}, wallets: map[int64]int64{},
+		grants: map[[2]int64]*sqldb.FeeGrant{}, cats: map[int64]int64{}, ecos: map[int64]*sqldb.Ecosystem{}}
+}
+
+func (l *fakeLedger) EcosystemWallet(eco int64) (int64, error) {
+	l.reads++
+	return l.wallets[eco], l.err
+}
+
+func (l *fakeLedger) FeeGrant(wallet, account int64) (*sqldb.FeeGrant, error) {
+	l.reads++
+	return l.grants[[2]int64{wallet, account}], l.err
+}
+
+func (l *fakeLedger) FeeCategory(contract int64) (int64, bool, error) {
+	l.reads++
+	c, ok := l.cats[contract]
+	return c, ok, l.err
+}
+
+// Ecosystem is of 0 digits and no fee mode unless set
+func (l *fakeLedger) Ecosystem(eco int64) (*sqldb.Ecosystem, error) {
+	l.reads++
+	if e, ok := l.ecos[eco]; ok {
+		return e, l.err
+	}
+	return &sqldb.Ecosystem{ID: eco}, l.err
+}
+
+// grant is a grant of the wallet to the account of the categories, with limits of ecosystem 1 and
+// of the token, a period of a day
+func (l *fakeLedger) grant(id, wallet, account, categories int64, limit, tokenLimit int64) *sqldb.FeeGrant {
+	g := &sqldb.FeeGrant{ID: id, Payer: wallet, Account: account, Categories: categories, PeriodSeconds: 86400,
+		PeriodLimit: decimal.NewFromInt(limit), TokenPeriodLimit: decimal.NewFromInt(tokenLimit)}
+	l.grants[[2]int64{wallet, account}] = g
+	return g
 }
 
 func (l *fakeLedger) account(eco, key int64) (decimal.Decimal, decimal.Decimal, error) {
@@ -46,8 +86,6 @@ func (l *fakeLedger) outputs(eco, key int64) (decimal.Decimal, int64, error) {
 	k := fundsBucket{eco: eco, key: key, outputs: true}
 	return l.balances[k], l.counts[k], l.err
 }
-
-func (l *fakeLedger) digits(int64) (int32, error) { l.reads++; return 0, l.err }
 
 func (l *fakeLedger) signer(eco, key int64) (signerRow, error) {
 	l.reads++
@@ -105,18 +143,23 @@ func admitFunded(t *testing.T, p *Pool, l ledger, tx *Transaction, want error) {
 func account(key int64) fundsBucket { return fundsBucket{eco: 1, key: key} }
 
 // A contract transaction holds its least fee of the account of the signer, or of the wallet the
-// contract binds, while it is in the pool: the account takes as many as its balance pays for
+// contract binds when it granted the signer, while it is in the pool: the account takes as many as
+// its balance pays for. A bound wallet pays for no signer it did not grant (B6 D2, T8).
 func TestPoolFundsContract(t *testing.T) {
 	poolLimits(t, 100, 1<<20, 100, 10)
 	l := newFakeLedger()
 	// the least fee is 1 of the size, 2 with an expedite of 1, of 0 digits
 	l.balances[account(1)] = decimal.NewFromInt(3)
 	l.balances[account(9)] = decimal.NewFromInt(1)
+	l.cats[0] = 0
+	l.grant(1, 9, 2, 1, 100, 0)
+	l.grant(2, 9, 3, 1, 100, 0)
 	p := NewPool()
 	admitFunded(t, p, l, smartTx("a", 1, 0, "Any", "1"), nil)
 	admitFunded(t, p, l, smartTx("b", 1, 0, "Any", ""), nil)
 	admitFunded(t, p, l, smartTx("c", 1, 0, "Any", ""), ErrPoolNoFunds)
 	admitFunded(t, p, l, smartTx("none", 2, 0, "Any", ""), ErrPoolNoFunds)
+	admitFunded(t, p, l, smartTx("not granted", 4, 9, "Any", ""), ErrPoolNoFunds)
 	admitFunded(t, p, l, smartTx("bound", 2, 9, "Any", ""), nil)
 	admitFunded(t, p, l, smartTx("bound2", 3, 9, "Any", ""), ErrPoolNoFunds)
 	if got := p.held[account(1)]; !got.Equal(decimal.NewFromInt(3)) {
@@ -194,6 +237,52 @@ func TestPoolFundsUTXO(t *testing.T) {
 	admitFunded(t, p, l, utxoTx("e", 4, 1), ErrPoolNoFunds)
 }
 
+// Under grants the wallet holds the least fees of all the signers it pays for in one bucket (B6
+// T6), and each grant holds them within what it has left of its period, apart from the balance of
+// the wallet (B6 design 5.3)
+func TestPoolFundsGrant(t *testing.T) {
+	poolLimits(t, 100, 1<<20, 100, 10)
+	l := newFakeLedger()
+	const ecoWallet, bound = 50, 60
+	l.wallets[1] = ecoWallet
+	l.cats[0] = 0
+	l.balances[account(ecoWallet)] = decimal.NewFromInt(2)
+	l.balances[account(bound)] = decimal.NewFromInt(100)
+	for _, k := range []int64{11, 12, 13} {
+		l.grant(k, ecoWallet, k, 1, 100, 0)
+	}
+	l.grant(14, bound, 14, 1, 2, 0)
+	p := NewPool()
+
+	f, err := fundsOf(smartTx("parts", 11, 0, "Any", ""), l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.parts) != 2 || f.parts[0].bucket != account(ecoWallet) || !f.parts[0].amount.Equal(decimal.NewFromInt(1)) ||
+		f.parts[1].bucket != grantBucket(11, time.Now().Unix()/86400, false) || !f.parts[1].limit.Equal(decimal.NewFromInt(100)) {
+		t.Fatalf("the parts of a granted transaction: %+v", f.parts)
+	}
+
+	admitFunded(t, p, l, smartTx("s11", 11, 0, "Any", ""), nil)
+	admitFunded(t, p, l, smartTx("s12", 12, 0, "Any", ""), nil)
+	admitFunded(t, p, l, smartTx("s13", 13, 0, "Any", ""), ErrPoolNoFunds)
+
+	// the grant of 2 a period takes two transactions of 1, the wallet has more
+	admitFunded(t, p, l, smartTx("g1", 14, bound, "Any", ""), nil)
+	admitFunded(t, p, l, smartTx("g2", 14, bound, "Any", ""), nil)
+	admitFunded(t, p, l, smartTx("g3", 14, bound, "Any", ""), ErrPoolNoFunds)
+
+	// what the grant used of its period is not left to hold
+	g := l.grants[[2]int64{bound, 14}]
+	g.Period, g.Used = time.Now().Unix()/86400, decimal.NewFromInt(2)
+	if f, err = fundsOf(smartTx("g4", 14, bound, "Any", ""), l); err != nil {
+		t.Fatal(err)
+	}
+	if !f.parts[1].limit.IsZero() {
+		t.Fatalf("left %s", f.parts[1].limit)
+	}
+}
+
 // A batch reads each balance once, and an error of reading one is the node's, not the
 // transaction's
 func TestPoolFundsLedger(t *testing.T) {
@@ -208,7 +297,8 @@ func TestPoolFundsLedger(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if l.reads != 2 {
+	// the wallet of the ecosystem, the ecosystem, the balance of the signer
+	if l.reads != 3 {
 		t.Fatalf("reads %d", l.reads)
 	}
 	l.err = errors.New("no database")

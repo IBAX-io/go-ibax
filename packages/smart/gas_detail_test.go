@@ -63,7 +63,7 @@ func refDetailCombustion(pay *PaymentInfo) any {
 		detail.Set(f.FuelType.String(), s)
 		money = money.Add(f.Fees())
 	}
-	if !pay.Indirect && pay.TokenEco != consts.DefaultTokenEcosystem {
+	if pay.TokenEco != consts.DefaultTokenEcosystem {
 		detail.Set("combustion", refCombustionDetail(*pay.Combustion, money))
 	}
 	detail.Set("token_symbol", pay.Ecosystem.TokenSymbol)
@@ -177,7 +177,6 @@ func TestDetailRandom(t *testing.T) {
 			PaymentType: PaymentType(r.IntN(5)),
 			FuelRate:    decimal.New(r.Int64()-r.Int64(), -int32(r.IntN(20))),
 			TaxesSize:   r.Int64() - r.Int64(),
-			Indirect:    r.IntN(2) == 0,
 			Ecosystem:   &sqldb.Ecosystem{TokenSymbol: detailSymbols[r.IntN(len(detailSymbols))]},
 			Combustion:  &Combustion{Flag: r.Int64N(3), Percent: r.Int64N(101)},
 		}
@@ -199,19 +198,18 @@ func FuzzDetailText(f *testing.F) {
 	for i, symbol := range detailSymbols {
 		rate := detailRates[i%len(detailRates)]
 		f.Add(symbol, rate, int64(98765), int8(-2), int32(1), int32(2), int32(0), int64(3), int32(1),
-			int64(7), int64(2), int64(1234567), int8(-3), false, int64(2), uint8(3))
+			int64(7), int64(2), int64(1234567), int8(-3), int64(2), uint8(3))
 	}
 	f.Add("IBXC", 100.0, int64(math.MaxInt64), int8(30), int32(-1), int32(-7), int32(3), int64(math.MinInt64),
-		int32(9), int64(math.MinInt64), int64(math.MaxInt64), int64(-1), int8(-40), true, int64(1), uint8(4))
+		int32(9), int64(math.MinInt64), int64(math.MaxInt64), int64(-1), int8(-40), int64(1), uint8(4))
 	f.Fuzz(func(t *testing.T, symbol string, rate float64, dec int64, exp int8, fuelType, flag, arithmetic int32,
-		taxes int64, paymentType int32, percent, combFlag, fuelRate int64, fuelExp int8, indirect bool,
+		taxes int64, paymentType int32, percent, combFlag, fuelRate int64, fuelExp int8,
 		tokenEco int64, categories uint8) {
 		pay := &PaymentInfo{
 			TokenEco:    tokenEco,
 			PaymentType: PaymentType(paymentType),
 			FuelRate:    decimal.New(fuelRate, int32(fuelExp)),
 			TaxesSize:   taxes,
-			Indirect:    indirect,
 			Ecosystem:   &sqldb.Ecosystem{TokenSymbol: symbol},
 			Combustion:  &Combustion{Flag: combFlag, Percent: percent},
 		}

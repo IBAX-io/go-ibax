@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -14,7 +13,6 @@ import (
 	"github.com/IBAX-io/go-ibax/packages/pbgo"
 	"github.com/IBAX-io/go-ibax/packages/storage/sqldb"
 	"github.com/IBAX-io/go-ibax/packages/types"
-	"github.com/gogo/protobuf/sortkeys"
 	"github.com/pkg/errors"
 	"github.com/shopspring/decimal"
 	log "github.com/sirupsen/logrus"
@@ -43,7 +41,6 @@ type (
 		PayWallet      *sqldb.Key
 		Ecosystem      *sqldb.Ecosystem
 		TaxesSize      int64
-		Indirect       bool
 		Combustion     *Combustion
 		Penalty        bool
 	}
@@ -183,24 +180,6 @@ func (f *PaymentInfo) checkVerify(sc *SmartContract) error {
 	return nil
 }
 
-func (sc *SmartContract) resetFromIDForNativePay(from int64) *PaymentInfo {
-	origin := sc.multiPays[0]
-	cpy := &PaymentInfo{
-		TokenEco:       origin.TokenEco,
-		ToID:           origin.ToID,
-		TaxesID:        origin.TaxesID,
-		FromID:         from,
-		PaymentType:    origin.PaymentType,
-		FuelRate:       origin.FuelRate,
-		FuelCategories: make([]FuelCategory, 0),
-		Ecosystem:      origin.Ecosystem,
-		PayWallet:      new(sqldb.Key),
-		Combustion:     origin.Combustion,
-		TaxesSize:      origin.TaxesSize,
-	}
-	return cpy
-}
-
 func (sc *SmartContract) payContract(errNeedPay bool) error {
 	sc.Penalty = errNeedPay
 	placeholder := `taxes for execution of %s contract`
@@ -212,6 +191,7 @@ func (sc *SmartContract) payContract(errNeedPay bool) error {
 		comment = "(error)" + comment
 		status = pbgo.TxInvokeStatusCode_PENALTY
 	}
+	var paid, tokenPaid decimal.Decimal
 	for i := 0; i < len(sc.multiPays); i++ {
 		pay := sc.multiPays[i]
 		pay.Penalty = sc.Penalty
@@ -224,11 +204,12 @@ func (sc *SmartContract) payContract(errNeedPay bool) error {
 			}
 			money = wltAmount
 		}
-		if pay.Indirect {
-			if err := sc.payTaxes(pay, money, GasScenesType_Direct, comment, status); err != nil {
-				return err
+		if p := sc.feePayer; p.Grant != nil && pay.FromID == p.Payer {
+			if pay.TokenEco == consts.DefaultTokenEcosystem {
+				paid = paid.Add(money)
+			} else {
+				tokenPaid = tokenPaid.Add(money)
 			}
-			continue
 		}
 		if pay.Combustion.Flag == 2 && pay.TokenEco != consts.DefaultTokenEcosystem {
 			combustion := pay.Combustion.Fees(money)
@@ -245,7 +226,7 @@ func (sc *SmartContract) payContract(errNeedPay bool) error {
 			return err
 		}
 	}
-	return nil
+	return sc.updateGrantUsage(paid, tokenPaid)
 }
 
 func (sc *SmartContract) accountBalanceSingle(eco, id int64) (decimal.Decimal, error) {
@@ -354,26 +335,7 @@ func (sc *SmartContract) historyRow(pay *PaymentInfo, toID int64, fromIDBalance,
 }
 
 func (sc *SmartContract) needPayment() bool {
-	return sc.TxSmart.EcosystemID > 0 && !sc.ChildChain && !syspar.IsPrivateBlockchain() && sc.payFreeContract()
-}
-
-// PoolFee is the least a contract transaction of txSize bytes pays in ecosystem 1, of its digits,
-// and the account that pays it: the account the contract binds, or the signer. A block runs the
-// transaction only when that account has as much (checkVerify), so the pool of a node refuses a
-// transaction of an account that has less. It reports false for a transaction that pays nothing.
-func (sc *SmartContract) PoolFee(txSize int64, digits int32) (payer int64, fee decimal.Decimal, pays bool, err error) {
-	if sc.TxContract == nil || sc.TxSmart.EcosystemID <= 0 || syspar.IsPrivateBlockchain() || !sc.payFreeContract() {
-		return 0, decimal.Zero, false, nil
-	}
-	expedite, err := expediteFeeBy(sc.TxSmart.Expedite, digits)
-	if err != nil {
-		return 0, decimal.Zero, false, err
-	}
-	payer = sc.TxSmart.KeyID
-	if info := sc.TxContract.Info(); info != nil && info.Owner != nil && info.Owner.WalletID != 0 {
-		payer = info.Owner.WalletID
-	}
-	return payer, storageFeeBy(txSize, digits).Floor().Add(expedite.Floor()), true, nil
+	return !sc.ChildChain && sc.PaysFee()
 }
 
 // hasExistKeyID adds the account of the id to the ecosystem and to ecosystem 1 where it has none.
@@ -405,242 +367,6 @@ func (sc *SmartContract) insertFeeKey(eco, id int64) error {
 		"ecosystem": eco,
 	}))
 	return err
-}
-
-func (sc *SmartContract) getFromIdAndPayType(eco int64) (int64, PaymentType) {
-	var (
-		ownerInfo   = sc.TxContract.Info().Owner
-		paymentType PaymentType
-		fromID      int64
-	)
-
-	paymentType = PaymentType_ContractCaller
-	fromID = sc.TxSmart.KeyID
-
-	if ownerInfo.WalletID != 0 {
-		paymentType = PaymentType_ContractBinder
-		fromID = ownerInfo.WalletID
-		return fromID, paymentType
-	}
-
-	if sc.TxSmart.EcosystemID != consts.DefaultTokenEcosystem && eco != consts.DefaultTokenEcosystem {
-		ew := &sqldb.StateParameter{}
-		if found, _ := ew.SetTablePrefix(converter.Int64ToStr(sc.TxSmart.EcosystemID)).
-			Get(sc.DbTransaction, sqldb.EcosystemWallet); found && len(ew.Value) > 0 {
-			ecosystemWallet := converter.AddressToID(ew.Value)
-			if ecosystemWallet != 0 {
-				paymentType = PaymentType_EcosystemAddress
-				fromID = ecosystemWallet
-			}
-		}
-	}
-
-	return fromID, paymentType
-}
-
-// getChangeAddress return the payment address associated with the ecosystem
-func (sc *SmartContract) getChangeAddress(eco int64) ([]*PaymentInfo, error) {
-	var (
-		err         error
-		storageFee  decimal.Decimal
-		expediteFee decimal.Decimal
-		pays        []*PaymentInfo
-		feeMode     *sqldb.FeeModeInfo
-		curPay      = &PaymentInfo{
-			TokenEco:       eco,
-			ToID:           sc.BlockHeader.KeyId,
-			PayWallet:      new(sqldb.Key),
-			Ecosystem:      new(sqldb.Ecosystem),
-			Combustion:     new(Combustion),
-			FuelCategories: make([]FuelCategory, 0),
-			TaxesSize:      syspar.SysInt64(syspar.TaxesSize),
-		}
-	)
-	if _, err = curPay.Ecosystem.Get(sc.DbTransaction, curPay.TokenEco); err != nil {
-		return nil, err
-	}
-	feeMode, err = curPay.Ecosystem.FeeMode()
-	if err != nil {
-		return nil, err
-	}
-	if feeMode == nil && eco != consts.DefaultTokenEcosystem {
-		return nil, nil
-	}
-
-	var f2 float64
-	if feeMode != nil {
-		f2 = feeMode.FollowFuel
-	}
-	if curPay.FuelRate, err = sc.fuelRate(curPay.TokenEco, f2); err != nil {
-		return nil, err
-	}
-
-	if curPay.TaxesID, err = sc.taxesWallet(curPay.TokenEco); err != nil {
-		return nil, err
-	}
-
-	if expediteFee, err = expediteFeeBy(sc.TxSmart.Expedite, int32(curPay.Ecosystem.Digits)); err != nil {
-		return nil, err
-	}
-
-	storageFee = storageFeeBy(sc.TxSize, int32(curPay.Ecosystem.Digits))
-
-	curPay.FromID, curPay.PaymentType = sc.getFromIdAndPayType(curPay.TokenEco)
-	if feeMode != nil && eco != consts.DefaultTokenEcosystem {
-		// only eco > 1
-		curPay.Combustion = newCombustion(feeMode.Combustion.Flag, feeMode.Combustion.Percent)
-	}
-
-	if feeMode != nil && curPay.TokenEco != consts.DefaultTokenEcosystem {
-		if curPay.PaymentType == PaymentType_ContractCaller {
-			return nil, nil
-		}
-		keys := make([]string, 0, len(feeMode.FeeModeDetail))
-		for k := range feeMode.FeeModeDetail {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		var indirectBool bool
-		for i := 0; i < len(keys); i++ {
-			k := keys[i]
-			flag := feeMode.FeeModeDetail[k]
-			if _, ok := FuelType_value[k]; ok && GasPayAbleType(flag.FlagToInt()) == GasPayAbleType_Capable {
-				indirectBool = true
-				break
-			}
-		}
-		if !indirectBool {
-			return nil, nil
-		}
-		// indirect to reward and taxes for other eco
-		indirectPay := &PaymentInfo{
-			Indirect:       true,
-			TokenEco:       curPay.TokenEco,
-			Ecosystem:      curPay.Ecosystem,
-			ToID:           curPay.FromID,
-			FromID:         sc.TxSmart.KeyID,
-			PaymentType:    PaymentType_ContractCaller,
-			FuelRate:       curPay.FuelRate,
-			FuelCategories: make([]FuelCategory, 0),
-			PayWallet:      new(sqldb.Key),
-			Combustion:     new(Combustion),
-		}
-		// caller to reward and taxes for platform eco
-		cpyPlatCaller := sc.resetFromIDForNativePay(sc.TxSmart.KeyID)
-		cpyPlatCaller.PaymentType = PaymentType_ContractCaller
-
-		// indirect to reward and taxes for platform eco
-		cpyPlatIndirect := sc.resetFromIDForNativePay(curPay.FromID)
-		cpyPlatIndirect.PaymentType = curPay.PaymentType
-
-		curPay.FromID = sc.TxSmart.KeyID
-		curPay.PaymentType = PaymentType_ContractCaller
-
-		// reset sc multiPays
-		sc.multiPays = sc.multiPays[:0]
-
-		for i := 0; i < len(keys); i++ {
-			k := keys[i]
-			flag := feeMode.FeeModeDetail[k]
-			var categoryFee decimal.Decimal
-			switch k {
-			case FuelType_vmCost_fee.String():
-				categoryFee = decimal.NewFromInt(0)
-			case FuelType_storage_fee.String():
-				categoryFee = storageFee
-			case FuelType_expedite_fee.String():
-				categoryFee = expediteFee
-			default:
-				continue
-			}
-			category := NewFuelCategory(FuelType(FuelType_value[k]), categoryFee, GasPayAbleType(flag.FlagToInt()), flag.ConversionRateToFloat())
-
-			switch category.Flag {
-			case GasPayAbleType_Unable:
-				category.writeDecimal(category.Decimal.Shift(int32(cpyPlatCaller.Ecosystem.Digits - curPay.Ecosystem.Digits)))
-				cpyPlatCaller.PushFuelCategories(category)
-			case GasPayAbleType_Capable:
-				// exclude FuelType_expedite_fee
-				if category.FuelType != FuelType_expedite_fee {
-					curPay.PushFuelCategories(category)
-					category.writeArithmetic(Arithmetic_MUL)
-				}
-				indirectPay.PushFuelCategories(category)
-				category.resetArithmetic()
-				category.writeDecimal(category.Decimal.Shift(int32(cpyPlatIndirect.Ecosystem.Digits - curPay.Ecosystem.Digits)))
-				if category.FuelType == FuelType_expedite_fee {
-					category.writeDecimal(category.Decimal.Div(decimal.NewFromFloat(feeMode.FollowFuel)))
-				}
-				cpyPlatIndirect.PushFuelCategories(category)
-			}
-		}
-		pays = append(pays, cpyPlatCaller, cpyPlatIndirect, indirectPay, curPay)
-		return pays, nil
-	}
-
-	curPay.PushFuelCategories(
-		NewFuelCategory(FuelType_vmCost_fee, decimal.NewFromInt(0), GasPayAbleType_Unable, 100),
-		NewFuelCategory(FuelType_storage_fee, storageFee, GasPayAbleType_Unable, 100),
-		NewFuelCategory(FuelType_expedite_fee, expediteFee, GasPayAbleType_Unable, 100),
-	)
-	pays = append(pays, curPay)
-	return pays, nil
-}
-
-func (sc *SmartContract) prepareMultiPay() error {
-	ownerInfo := sc.TxContract.Info().Owner
-	if err := sc.appendTokens(ownerInfo.TokenID, sc.TxSmart.EcosystemID); err != nil {
-		return err
-	}
-
-	for i := 0; i < len(sc.getTokenEcos()); i++ {
-		eco := sc.getTokenEcos()[i]
-		pays, err := sc.getChangeAddress(eco)
-		if err != nil {
-			return err
-		}
-		for _, pay := range pays {
-			if err = pay.checkVerify(sc); err != nil {
-				return err
-			}
-		}
-		sc.multiPays = append(sc.multiPays, pays...)
-	}
-	return nil
-}
-
-func (sc *SmartContract) appendTokens(nums ...int64) error {
-	sc.TokenEcosystems = make(map[int64]any)
-	sc.TokenEcosystems[consts.DefaultTokenEcosystem] = nil
-
-	for i := 0; i < len(nums); i++ {
-		num := nums[i]
-		if num <= 1 {
-			continue
-		}
-		if _, ok := sc.TokenEcosystems[num]; ok {
-			continue
-		}
-		ecosystems := &sqldb.Ecosystem{}
-		_, err := ecosystems.Get(sc.DbTransaction, num)
-		if err != nil {
-			return err
-		}
-		if len(ecosystems.TokenSymbol) <= 0 {
-			continue
-		}
-		sc.TokenEcosystems[num] = nil
-	}
-	return nil
-}
-
-func (sc *SmartContract) getTokenEcos() []int64 {
-	var ecos []int64
-	for i := range sc.TokenEcosystems {
-		ecos = append(ecos, i)
-	}
-	sortkeys.Int64s(ecos)
-	return ecos
 }
 
 func (sc *SmartContract) payFreeContract() bool {

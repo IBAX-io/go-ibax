@@ -11,10 +11,6 @@ import (
 	"github.com/IBAX-io/go-ibax/packages/converter"
 )
 
-var (
-	EcosystemWallet = "ecosystem_wallet"
-)
-
 // StateParameter is model
 type StateParameter struct {
 	ecosystem  int64

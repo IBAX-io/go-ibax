@@ -217,7 +217,7 @@ func (pay *PaymentInfo) DetailCombustion() any {
 		detail.set(f.FuelType.String(), appendDetailDecimal(nil, s))
 		money = money.Add(f.Fees())
 	}
-	if !pay.Indirect && pay.TokenEco != consts.DefaultTokenEcosystem {
+	if pay.TokenEco != consts.DefaultTokenEcosystem {
 		detail.set("combustion", pay.Combustion.combustionDetail(money))
 	}
 	detail.set("token_symbol", detailString(pay.Ecosystem.TokenSymbol))

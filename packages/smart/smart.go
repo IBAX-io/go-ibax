@@ -87,15 +87,16 @@ type SmartContract struct {
 	Key            *sqldb.Key
 	RollBackTx     []*types.RollbackTx
 	multiPays      multiPays
+	// feePayer is who pays the fee of the transaction, which prepareMultiPay resolved
+	feePayer FeePayer
 	// FeeCredits are the fees the transaction pays to accounts, which the block credits
-	FeeCredits      []FeeCredit
-	Penalty         bool
-	TokenEcosystems map[int64]any
-	OutputsMap      map[sqldb.KeyUTXO][]sqldb.SpentInfo
-	TxInputsMap     map[sqldb.KeyUTXO][]sqldb.SpentInfo
-	TxOutputsMap    map[sqldb.KeyUTXO][]sqldb.SpentInfo
-	PrevSysPar      map[string]string
-	EcoParams       []sqldb.EcoParam
+	FeeCredits   []FeeCredit
+	Penalty      bool
+	OutputsMap   map[sqldb.KeyUTXO][]sqldb.SpentInfo
+	TxInputsMap  map[sqldb.KeyUTXO][]sqldb.SpentInfo
+	TxOutputsMap map[sqldb.KeyUTXO][]sqldb.SpentInfo
+	PrevSysPar   map[string]string
+	EcoParams    []sqldb.EcoParam
 	// System is a transaction the execution of a block makes, never one received: a delayed
 	// contract due at the height, signed by no key (direction A). Only the executor sets it.
 	System bool

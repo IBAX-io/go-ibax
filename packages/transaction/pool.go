@@ -507,7 +507,7 @@ func (p *Pool) put(t *Transaction, rate Rate, sent bool, f *funds) {
 	}
 	if !reserved && f != nil {
 		e.funds = f
-		p.held[f.bucket] = p.held[f.bucket].Add(f.amount)
+		p.holdFunds(f, 1)
 	}
 	p.entries[h] = e
 	p.order.ReplaceOrInsert(e)
@@ -544,9 +544,7 @@ func (p *Pool) remove(h string) {
 		delete(p.perKey, e.key)
 	}
 	if f := e.funds; f != nil {
-		if p.held[f.bucket] = p.held[f.bucket].Sub(f.amount); !p.held[f.bucket].IsPositive() {
-			delete(p.held, f.bucket)
-		}
+		p.holdFunds(f, -1)
 	}
 }
 
