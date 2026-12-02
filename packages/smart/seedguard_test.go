@@ -71,7 +71,8 @@ func TestPlatformParamExecutorParameter(t *testing.T) {
 		require.NoError(t, tx.Raw(`SELECT value FROM "1_platform_parameters" WHERE name = 'platform_param_executor'`).Scan(&v).Error)
 		return v
 	}
-	for _, value := range []string{"MainCondition", "@2MainCondition", "@1NoSuchContract", "@1", " @1MainCondition"} {
+	for _, value := range []string{"MainCondition", "@2MainCondition", "@1NoSuchContract", "@1", " @1MainCondition",
+		"@10MainCondition", "@11MainCondition", "@01MainCondition", "@1Main Condition"} {
 		_, err := UpdatePlatformParam(sc, syspar.PlatformParamExecutor, value, "")
 		require.ErrorIs(t, err, errExecutorName, value)
 	}
@@ -97,6 +98,13 @@ func TestCheckPlatformParamExecutor(t *testing.T) {
 	}
 	require.ErrorIs(t, checkPlatformParamExecutor("@1A", "@1A", deployed), errExecutorSet)
 	require.ErrorIs(t, checkPlatformParamExecutor("@1A", "@1B", deployed), errExecutorSet)
+	// a contract of ecosystem 10 is deployed under @10Foo, and VMGetContract(vm, "@10Foo", 1)
+	// finds it: the name itself must be of ecosystem 1
+	everything := func(string) bool { return true }
+	for _, value := range []string{"@10Foo", "@11X", "@1", "@01Foo", "@1 Foo", "@1Foo Bar", " @1Foo", "@1Foo ", "@1\tFoo"} {
+		require.ErrorIs(t, checkPlatformParamExecutor("", value, everything), errExecutorName, value)
+	}
+	require.NoError(t, checkPlatformParamExecutor("", "@1Foo", everything))
 }
 
 // TestBadBlockReport writes 1_bad_blocks as @1NewBadBlock does (seed hardening design S9-S11):

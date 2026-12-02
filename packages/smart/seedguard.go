@@ -28,7 +28,7 @@ func checkPlatformParamExecutor(current, value string, exists func(name string) 
 	if current != "" {
 		return fmt.Errorf("%w: it is %q", errExecutorSet, current)
 	}
-	if !strings.HasPrefix(value, "@1") || len(value) == 2 || strings.TrimSpace(value) != value || !exists(value) {
+	if !fullContractName.MatchString(value) || !exists(value) {
 		return fmt.Errorf("%w: %q", errExecutorName, value)
 	}
 	return nil

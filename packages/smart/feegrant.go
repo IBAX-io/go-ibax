@@ -51,7 +51,7 @@ func checkFeeGrantWriters(value string, exists func(name string) bool) error {
 	seen := map[string]bool{}
 	for name := range strings.SplitSeq(value, ",") {
 		name = strings.TrimSpace(name)
-		if !strings.HasPrefix(name, "@1") || len(name) == 2 || !exists(name) {
+		if !fullContractName.MatchString(name) || !exists(name) {
 			return fmt.Errorf("%w: %q", errFeeGrantWriter, name)
 		}
 		if seen[name] {

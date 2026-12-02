@@ -29,6 +29,9 @@ var (
 	errEcosystemWalletIDs = fmt.Errorf("the %d ids of the ecosystem wallet are all occupied", EcosystemWalletAttempts)
 	errEcosystemWalletRow = errors.New("the row of the ecosystem wallet is not of an account without a key under the controller")
 
+	// fullContractName is a full name of a contract of ecosystem 1 and of no other: the digits
+	// after @ are exactly "1", as script.StateName reads every run of digits after @ as the
+	// ecosystem, so that a check of the prefix "@1" would take @10Foo, a contract of ecosystem 10
 	fullContractName = regexp.MustCompile(`^@1[A-Za-z_][A-Za-z0-9_]*$`)
 )
 

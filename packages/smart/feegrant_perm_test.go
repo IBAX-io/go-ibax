@@ -167,6 +167,10 @@ func TestCheckFeeGrantWriters(t *testing.T) {
 	for _, value := range []string{"A", "@1", "@2A", "@1C", "@1A,", ",@1A", "@1A,@1A"} {
 		require.Error(t, checkFeeGrantWriters(value, deployed), value)
 	}
+	everything := func(string) bool { return true }
+	for _, value := range []string{"@10Foo", "@11X", "@1", "@01Foo", "@1 Foo", "@1Foo Bar", "@1A,@10A"} {
+		require.ErrorIs(t, checkFeeGrantWriters(value, everything), errFeeGrantWriter, value)
+	}
 }
 
 // TestCheckEngineColumns: every form of a column name a write takes reaches the usage columns
