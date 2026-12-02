@@ -59,6 +59,6 @@ func TestCreateFirstEcosystemWallet(t *testing.T) {
 		require.Equal(t, log.WarnLevel, e.Level)
 		require.Equal(t, consts.EcosystemWalletSkip, e.Data["type"])
 		require.Equal(t, taken[n], e.Data["occupied_id"])
-		require.Equal(t, n, e.Data["n"])
+		require.Equal(t, n, e.Data["counter"])
 	}
 }

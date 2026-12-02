@@ -59,7 +59,7 @@ func checkEcosystemWalletController(value string, exists func(name string) bool)
 // first block of the hash h creates, and its counter n: EcosystemWalletID(h, eco, n) for the least
 // n whose id has no row of 1_keys, in ecosystem 1 or eco, as occupied reads them. Each occupied id
 // is logged as one warning of type EcosystemWalletSkip with the fixed fields tx_hash, ecosystem,
-// n and occupied_id, and the conditions and pub of the row; when all EcosystemWalletAttempts ids
+// counter (n) and occupied_id, and the conditions and pub of the row; when all EcosystemWalletAttempts ids
 // are occupied, it fails. The log is a side record: crypto.EcosystemWalletAttempt recomputes n
 // from the row of 1_ecosystem_wallets (B6 design 6.2, D3-2).
 func PickEcosystemWallet(h []byte, eco int64, occupied func(id int64) (*sqldb.Key, error), logger *log.Entry) (int64, int, error) {
@@ -73,7 +73,7 @@ func PickEcosystemWallet(h []byte, eco int64, occupied func(id int64) (*sqldb.Ke
 			return id, n, nil
 		}
 		logger.WithFields(log.Fields{"type": consts.EcosystemWalletSkip, "tx_hash": hex.EncodeToString(h),
-			"ecosystem": eco, "n": n, "occupied_id": id, "conditions": row.Conditions,
+			"ecosystem": eco, "counter": n, "occupied_id": id, "conditions": row.Conditions,
 			"pub": hex.EncodeToString(row.PublicKey)}).Warn("the id of the ecosystem wallet is occupied, the next is taken")
 	}
 	return 0, 0, fmt.Errorf("%w: ecosystem %d", errEcosystemWalletIDs, eco)

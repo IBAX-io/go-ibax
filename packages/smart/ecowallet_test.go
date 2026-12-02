@@ -52,7 +52,7 @@ func TestPickEcosystemWallet(t *testing.T) {
 			require.Equal(t, log.WarnLevel, e.Level)
 			require.Equal(t, consts.EcosystemWalletSkip, e.Data["type"])
 			require.Equal(t, int64(5), e.Data["ecosystem"])
-			require.Equal(t, n, e.Data["n"])
+			require.Equal(t, n, e.Data["counter"])
 			require.Equal(t, crypto.EcosystemWalletID(h, 5, byte(n)), e.Data["occupied_id"])
 			require.Equal(t, "@1Somebody", e.Data["conditions"])
 			require.Equal(t, "0102", e.Data["pub"])
