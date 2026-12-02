@@ -13,15 +13,15 @@ import (
 )
 
 var (
-	// a call that starts a condition or a permission, or follows || or && in one; not a call in
-	// the code of a contract
-	contractCallArgs = regexp.MustCompile(`(?:['"]|\|\|\s*|&&\s*)Contract(?:Conditions|Access)\s*\(([^)]*)\)`)
+	// a call in a condition, a permission or the code of a contract
+	contractCallArgs = regexp.MustCompile(`Contract(?:Conditions|Access)\s*\(([^)]*)\)`)
 	quotedName       = regexp.MustCompile(`\\?"([^"\\]*)\\?"`)
 )
 
-// Every contract name in the conditions and permissions of the seed is a full name, of ecosystem 1
-// in the rows of ecosystem 1 and of ecosystem 1 or its own in the rows of a new one: a short name
-// is taken in the ecosystem of the transaction, which the genesis manifest rule (gate 6) rules out
+// Every contract name in the conditions, the permissions and the code of the contracts of the seed
+// is a full name, of ecosystem 1 in the rows of ecosystem 1 and of ecosystem 1 or its own in the
+// rows of a new one: a short name is taken in the ecosystem of the transaction, which the genesis
+// manifest rule (gate 6) rules out
 func TestTheSeedNamesContractsByFullNames(t *testing.T) {
 	first, err := GetFirstEcosystemScript(SqlData{Ecosystem: 1})
 	if err != nil {
@@ -46,11 +46,16 @@ func TestTheSeedNamesContractsByFullNames(t *testing.T) {
 		}
 		for _, call := range calls {
 			for _, name := range quotedName.FindAllStringSubmatch(call[1], -1) {
-				own := fmt.Sprintf("@%d", eco)
-				if !strings.HasPrefix(name[1], "@1") && !strings.HasPrefix(name[1], own) {
+				if !fullName(name[1], 1) && (eco == 1 || !fullName(name[1], eco)) {
 					t.Errorf("ecosystem %d: %s names %q", eco, call[0], name[1])
 				}
 			}
 		}
 	}
+}
+
+// fullName tells whether name is @, eco and a contract name
+func fullName(name string, eco int) bool {
+	rest, ok := strings.CutPrefix(name, fmt.Sprintf("@%d", eco))
+	return ok && rest != "" && (rest[0] == '_' || rest[0] >= 'A' && rest[0] <= 'Z' || rest[0] >= 'a' && rest[0] <= 'z')
 }

@@ -1148,7 +1148,7 @@ contract DAODecisionCondition {
 	conditions {
         $raw_honor_nodes = SysParamString("honor_nodes")
         if Size($raw_honor_nodes) == 0 {
-            ContractConditions("MainCondition")
+            ContractConditions("@1MainCondition")
         } else {
             $honor_nodes = JSONDecode($raw_honor_nodes)
             var i int

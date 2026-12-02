@@ -61,9 +61,11 @@ type scenario struct {
 	Variable  string
 	Ecosystem string
 	Owner     string
-	// FullNames makes each contract name of the conditions a full name, @ and the ecosystem of the
-	// scenario before a name without one: the genesis manifest rule (gate 6). The conditions of
-	// a CLB keep their names.
+	// FullNames makes each contract name of the conditions, and of the ContractConditions and
+	// ContractAccess calls of the sources, a full name, @ and the ecosystem of the scenario before
+	// a name without one: the genesis manifest rule (gate 6). A string name is taken in the
+	// ecosystem of the transaction, so a short one in a contract of ecosystem 1 would be the
+	// contract of the sender's ecosystem. The contracts of a CLB keep their names.
 	FullNames bool
 }
 
@@ -206,6 +208,7 @@ func generate(s scenario) error {
 	if s.FullNames {
 		for _, c := range sources {
 			c.Conditions = template.HTML(fullNames(string(c.Conditions), s.Ecosystem))
+			c.Source = template.HTML(fullNames(string(c.Source), s.Ecosystem))
 		}
 	}
 
