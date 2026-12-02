@@ -312,13 +312,13 @@ var tablesDataSQL = `INSERT INTO "1_tables" ("id", "name", "permissions","column
         '{
             "read": "true",
             "rows": "{\"account\": \"$account\"}",
-            "insert": "true",
-            "update": "true",
+            "insert": "ContractAccess(\"@1BufferManager\", \"@1ImportUpload\")",
+            "update": "ContractAccess(\"@1BufferManager\", \"@1ImportUpload\")",
             "new_column": "ContractConditions(\"@1MainCondition\")"
         }',
         '{
             "key": "false",
-            "value": "true",
+            "value": "ContractAccess(\"@1BufferManager\", \"@1ImportUpload\")",
             "account": "false",
             "ecosystem": "false"
         }',
@@ -335,8 +335,8 @@ var tablesDataSQL = `INSERT INTO "1_tables" ("id", "name", "permissions","column
             "name": "false",
             "columns": "false",
             "wheres": "false",
-            "permissions": "true",
-            "conditions": "true",
+            "permissions": "false",
+            "conditions": "false",
             "app_id": "false",
             "ecosystem": "false"
         }',
