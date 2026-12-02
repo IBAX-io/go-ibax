@@ -30,6 +30,7 @@ func vectorFiles(dir string) []vectorFile {
 		{"go-ibax-transfers.json", updateTransfers},
 		{"go-ibax-contract-params.json", updateContractParams},
 		{"go-ibax-account-keys.json", updateAccountKeys(dir)},
+		{"go-ibax-ecosystem-wallets.json", updateEcosystemWallets},
 	}
 }
 

@@ -1,0 +1,149 @@
+{
+  "source": "go-ibax crypto.EcosystemWalletID (packages/common/crypto/converter.go, B6 design 6.2) via tools/cryptovectors: txHash is the hasher's hash of message, as a transaction or the first block names the wallet it creates; id is the wallet id at the counter n",
+  "cases": [
+    {
+      "hasher": "SHA256",
+      "message": "the transaction that creates ecosystem 1",
+      "ecosystem": "1",
+      "n": 0,
+      "txHash": "d6519d22ccb82367b16d55b16ee84490648781ce8fe181b9c822923f7804c043",
+      "id": "1423699625951913872"
+    },
+    {
+      "hasher": "SHA256",
+      "message": "the transaction that creates ecosystem 2",
+      "ecosystem": "2",
+      "n": 1,
+      "txHash": "b5b59eff40735724992893c3edf8c63814ebfee929d7d7923af691fa964cd26f",
+      "id": "-5413793025549511470"
+    },
+    {
+      "hasher": "SHA256",
+      "message": "the transaction that creates ecosystem 9223372036854775807",
+      "ecosystem": "9223372036854775807",
+      "n": 8,
+      "txHash": "32a2e56cbe2abbe843891b7e3feff069492914e98dd1722b749456e6ebc27693",
+      "id": "5760062672227293479"
+    },
+    {
+      "hasher": "KECCAK256",
+      "message": "the transaction that creates ecosystem 1",
+      "ecosystem": "1",
+      "n": 0,
+      "txHash": "770d4da40fabeb789e80ea923dfe173f9e0dd72d7d2a29ad209337d2b5d2f0e9",
+      "id": "3039319277763625845"
+    },
+    {
+      "hasher": "KECCAK256",
+      "message": "the transaction that creates ecosystem 2",
+      "ecosystem": "2",
+      "n": 1,
+      "txHash": "99104a8f5d5b74d5eb9b354708681dd344045c15fefbc4c005145a991c8770f0",
+      "id": "-8039074591372251083"
+    },
+    {
+      "hasher": "KECCAK256",
+      "message": "the transaction that creates ecosystem 9223372036854775807",
+      "ecosystem": "9223372036854775807",
+      "n": 8,
+      "txHash": "ce6dd4b15749cd6039ebe2146ded4594ef8a5031e874a740c75876ef5425d05f",
+      "id": "4389979292868063810"
+    },
+    {
+      "hasher": "SM3",
+      "message": "the transaction that creates ecosystem 1",
+      "ecosystem": "1",
+      "n": 0,
+      "txHash": "65d43bd62edefd906d0e6aef0216849ed3afb74f23d0e678116459cf74167745",
+      "id": "1707212513638557973"
+    },
+    {
+      "hasher": "SM3",
+      "message": "the transaction that creates ecosystem 2",
+      "ecosystem": "2",
+      "n": 1,
+      "txHash": "2455e679aae32179f989c30e0c43f3ef6521b66705a0902d182fb156028a669b",
+      "id": "-998328043518584890"
+    },
+    {
+      "hasher": "SM3",
+      "message": "the transaction that creates ecosystem 9223372036854775807",
+      "ecosystem": "9223372036854775807",
+      "n": 8,
+      "txHash": "ae9703b5b5591e0a7072e8779a53bf53f9be4b104df50cd24e2e577abe0af0bb",
+      "id": "-3522544992397067971"
+    },
+    {
+      "hasher": "SHA3_256",
+      "message": "the transaction that creates ecosystem 1",
+      "ecosystem": "1",
+      "n": 0,
+      "txHash": "feeaa9572e94bbb17bc9b02a58683d298ac918b2dbc810af8fafb92600d0a85a",
+      "id": "2737797151903242436"
+    },
+    {
+      "hasher": "SHA3_256",
+      "message": "the transaction that creates ecosystem 2",
+      "ecosystem": "2",
+      "n": 1,
+      "txHash": "f5f57699b5706dfab7e408698d93c4b87726b1a9eec8af447b5c64ed1409f730",
+      "id": "1145489688051078265"
+    },
+    {
+      "hasher": "SHA3_256",
+      "message": "the transaction that creates ecosystem 9223372036854775807",
+      "ecosystem": "9223372036854775807",
+      "n": 8,
+      "txHash": "33bb4360584fee2a60ae139eff8d9ee3426396fbb2171bc0cab5357d032b870f",
+      "id": "2951081708532393334"
+    },
+    {
+      "hasher": "SHA384",
+      "message": "the transaction that creates ecosystem 1",
+      "ecosystem": "1",
+      "n": 0,
+      "txHash": "cddadeee7d7c408b1ca2a586499ad666002c997c601d00e039517e968a11a97f7e1b9597667e93cff6e5e8cb7d27cc7c",
+      "id": "4845754780493983619"
+    },
+    {
+      "hasher": "SHA384",
+      "message": "the transaction that creates ecosystem 2",
+      "ecosystem": "2",
+      "n": 1,
+      "txHash": "026568141714b1aa2d1242c074391984c4bfae98045610d3004b7e84a38681f77928ec8ae76a2475b3ef41843a4c898f",
+      "id": "2197703400528441858"
+    },
+    {
+      "hasher": "SHA384",
+      "message": "the transaction that creates ecosystem 9223372036854775807",
+      "ecosystem": "9223372036854775807",
+      "n": 8,
+      "txHash": "bb20b4199060abf9ed2f30743dbce2001e5b154e66f77eb40bf704b5e112cf26928fbabd78fa2e52e0612e544610c019",
+      "id": "-7500019789631051796"
+    },
+    {
+      "hasher": "SHA512",
+      "message": "the transaction that creates ecosystem 1",
+      "ecosystem": "1",
+      "n": 0,
+      "txHash": "fd38ec1e3a5932e14f3057ca647bd72d7d99addf21d2d2f3dec664ec7997bdc6f0768845bdf41ba10a1fd02d716393527a842ee179e8d12d443be5c4ada53123",
+      "id": "-5198231449626832609"
+    },
+    {
+      "hasher": "SHA512",
+      "message": "the transaction that creates ecosystem 2",
+      "ecosystem": "2",
+      "n": 1,
+      "txHash": "e3fad4c7bf3b9255ba6a4e7d95512bfc0857ecf7707fd504b8f25d45f13a8c09e8ea2430eb25880ce3e5ae3e7299f4552c2cf806578fd39ad92174c0a517442f",
+      "id": "1776657890897044819"
+    },
+    {
+      "hasher": "SHA512",
+      "message": "the transaction that creates ecosystem 9223372036854775807",
+      "ecosystem": "9223372036854775807",
+      "n": 8,
+      "txHash": "10f6dec21eef66b25b2fe4a5efdaff2ce6fb457b4b190912a8441b6436ea6bf9b4d3cf453f5685b31661ae7576cc578def78efcb5b4351d35e33258bad9b5232",
+      "id": "-1706007831435346018"
+    }
+  ]
+}

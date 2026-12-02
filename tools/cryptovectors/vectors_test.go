@@ -62,6 +62,8 @@ func TestTamperedVectorsFail(t *testing.T) {
 		}},
 		{"address id", "go-ibax-addresses.json", func(d map[string]any) { setAt(d, "cases", 0, "id", "597920150864192935") }},
 		{"address text", "go-ibax-addresses.json", func(d map[string]any) { setAt(d, "cases", 1, "address", "0059-7920-1508-6419-2935") }},
+		{"ecosystem wallet id", "go-ibax-ecosystem-wallets.json", func(d map[string]any) { setAt(d, "cases", 4, "id", "1") }},
+		{"ecosystem wallet hash", "go-ibax-ecosystem-wallets.json", func(d map[string]any) { setAt(d, "cases", 0, "txHash", repeat("00", 32)) }},
 		{"transfer hash", "go-ibax-transfers.json", func(d map[string]any) { nodeOf(d, 0)["hash"] = repeat("00", 32) }},
 		{"transfer accepted instead of refused", "go-ibax-transfers.json", func(d map[string]any) {
 			for i := range d["cases"].([]any) {
