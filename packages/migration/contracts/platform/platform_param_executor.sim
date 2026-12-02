@@ -1,0 +1,14 @@
+// +prop AppID = '1'
+// +prop Conditions = 'ContractConditions("MainCondition")'
+// The setter of platform_param_executor. The node checks the value itself: set once, to the full
+// name of a contract of ecosystem 1.
+contract platform_param_executor {
+    data {
+        Value string
+    }
+    conditions {
+        if Size($Value) == 0 {
+            warning "Value was not received"
+        }
+    }
+}

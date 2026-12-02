@@ -995,6 +995,9 @@ func DBInsert(sc *SmartContract, tblname string, values *types.Map) (qcost int64
 	if err != nil {
 		return
 	}
+	if err = sc.checkBadBlockReport(tblname, params, val); err != nil {
+		return
+	}
 	if reflect.TypeOf(val[0]) == reflect.TypeOf([]any{}) {
 		val = val[0].([]any)
 	}

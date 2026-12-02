@@ -1309,13 +1309,36 @@ contract DAODecisionCondition {
 	}
 }
 ', '1', 'ContractConditions("MainCondition")', '1', '1'),
-	(next_id('1_contracts'), 'UpdatePlatformParam', 'contract UpdatePlatformParam {
+	(next_id('1_contracts'), 'UpdatePlatformParam', '// UpdatePlatformParam of the platform chain: two phases (seed hardening design, section 2).
+// While platform_param_executor is empty only the founder of ecosystem 1 changes a platform
+// parameter; once it names a contract, only that contract, as the direct caller, does.
+contract UpdatePlatformParam {
      data {
         Name string
         Value string
         Conditions string "optional"
      }
      conditions {
+         if $ecosystem_id != 1 {
+            warning "Platform parameters are changed in ecosystem 1"
+         }
+         var executor string
+         executor = SysParamString("platform_param_executor")
+         if Size(executor) == 0 {
+            if EcosysParam("founder_account") != $key_id {
+               warning "Only the founder changes platform parameters before platform_param_executor is set"
+            }
+         } else {
+            // the direct caller; || of the language evaluates both sides, so the index is read
+            // only when the stack has a caller
+            var caller string
+            if Len($stack) >= 2 {
+               caller = $stack[Len($stack) - 2]
+            }
+            if caller != executor {
+               warning "Platform parameters are changed only by the direct call of " + executor
+            }
+         }
          if !GetContractByName($Name){
             warning "System parameter not found"
          }
@@ -1383,6 +1406,19 @@ contract DAODecisionCondition {
     action {
         $Id = @1UploadBinary("ApplicationId,Name,Data,DataMimeType", $ApplicationId, $Name, $Body, $DataMimeType)
         $result = $Id
+    }
+}
+', '1', 'ContractConditions("MainCondition")', '1', '1'),
+	(next_id('1_contracts'), 'platform_param_executor', '// The setter of platform_param_executor. The node checks the value itself: set once, to the full
+// name of a contract of ecosystem 1.
+contract platform_param_executor {
+    data {
+        Value string
+    }
+    conditions {
+        if Size($Value) == 0 {
+            warning "Value was not received"
+        }
     }
 }
 ', '1', 'ContractConditions("MainCondition")', '1', '1');

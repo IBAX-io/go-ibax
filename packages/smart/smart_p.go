@@ -178,6 +178,13 @@ func updatePlatformParam(sc *SmartContract, name, value, conditions string, chec
 				return 0, logErrorValue(err, consts.InvalidObject, err.Error(), value)
 			}
 			checked = true
+		case syspar.PlatformParamExecutor:
+			if err := checkPlatformParamExecutor(par.Value, value, func(name string) bool {
+				return VMGetContract(sc.VM, name, 1) != nil
+			}); err != nil {
+				return 0, logErrorValue(err, consts.InvalidObject, err.Error(), value)
+			}
+			checked = true
 		case syspar.HonorNodes:
 			var fnodes []*syspar.HonorNode
 			if err := json.Unmarshal([]byte(value), &fnodes); err != nil {

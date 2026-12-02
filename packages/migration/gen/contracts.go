@@ -32,16 +32,17 @@ var (
 			Ecosystem: "{{.Ecosystem}}",
 			Owner:     "{{.Owner}}",
 		},
-		// The contracts of the BFT consensus are of the platform chain, not of a CLB
+		// The contracts of the BFT consensus and of platform are of the platform chain, not of a CLB;
+		// those of childchain are of a CLB only
 		{
-			Source:    []string{"./contracts/first_ecosystem", "./contracts/bft"},
+			Source:    []string{"./contracts/first_ecosystem", "./contracts/bft", "./contracts/platform"},
 			Dest:      "./first_ecosys_contracts_data.go",
 			Variable:  "firstEcosystemContractsSQL",
 			Ecosystem: "1",
 			Owner:     "{{.Owner}}",
 		},
 		{
-			Source:    []string{"./contracts/common", "./contracts/first_ecosystem", "./contracts/clb"},
+			Source:    []string{"./contracts/common", "./contracts/first_ecosystem", "./contracts/clb", "./contracts/childchain"},
 			Dest:      "./childchain/clb_data_contracts.go",
 			Variable:  "contractsDataSQL",
 			Ecosystem: "%[1]d",

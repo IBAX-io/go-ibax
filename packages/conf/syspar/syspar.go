@@ -98,6 +98,9 @@ const (
 	AccessExec      = "access_exec_"
 	PriceCreateExec = "price_create_exec_"
 	PayFreeContract = "pay_free_contract"
+	// PlatformParamExecutor is empty while the founder of ecosystem 1 changes the platform
+	// parameters; set once, it names the one contract that calls @1UpdatePlatformParam
+	PlatformParamExecutor = "platform_param_executor"
 )
 
 var (
