@@ -33,6 +33,9 @@ type FeeReader interface {
 	FeeCategory(contract int64) (int64, bool, error)
 	// Ecosystem is the row of the ecosystem
 	Ecosystem(eco int64) (*sqldb.Ecosystem, error)
+	// ControlledAccount is whether the account has a row of 1_keys in ecosystem 1 without a key
+	// and with conditions: the form of an ecosystem wallet (B6 design 6.1)
+	ControlledAccount(id int64) (bool, error)
 }
 
 // FeePayer is who pays the fee of a contract transaction (B6 design 5.1): the wallet of a grant
@@ -89,6 +92,17 @@ func (sc *SmartContract) ResolveFeePayer(r FeeReader, at int64) (FeePayer, error
 	} else {
 		if wallet, err = r.EcosystemWallet(sc.TxSmart.EcosystemID); err != nil {
 			return signer, err
+		}
+		// a row of the wallet that is not of an account without a key under its conditions makes no
+		// keyed account the wallet (B6 design 6.2)
+		if wallet != 0 {
+			controlled, err := r.ControlledAccount(wallet)
+			if err != nil {
+				return signer, err
+			}
+			if !controlled {
+				wallet = 0
+			}
 		}
 		kind, tokenEco = PaymentType_EcosystemAddress, sc.TxSmart.EcosystemID
 	}
@@ -264,6 +278,12 @@ func (r scFeeReader) FeeGrant(wallet, account int64) (*sqldb.FeeGrant, error) {
 
 func (r scFeeReader) FeeCategory(contract int64) (int64, bool, error) {
 	return sqldb.GetFeeCategory(r.sc.DbTransaction, contract)
+}
+
+func (r scFeeReader) ControlledAccount(id int64) (bool, error) {
+	key := &sqldb.Key{}
+	found, err := r.sc.keys.Get(r.sc.DbTransaction, key.SetTablePrefix(consts.DefaultTokenEcosystem), id)
+	return found && len(key.PublicKey) == 0 && len(key.Conditions) > 0, err
 }
 
 func (r scFeeReader) Ecosystem(eco int64) (*sqldb.Ecosystem, error) {

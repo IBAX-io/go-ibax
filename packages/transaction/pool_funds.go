@@ -103,6 +103,17 @@ func (dbLedger) signer(eco, key int64) (signerRow, error) { return readSignerRow
 
 func (dbLedger) EcosystemWallet(eco int64) (int64, error) { return sqldb.GetEcosystemWallet(nil, eco) }
 
+func (l dbLedger) ControlledAccount(id int64) (bool, error) { return controlledAccount(l, id) }
+
+// controlledAccount is whether the row of the account in ecosystem 1, as the ledger reads the row of
+// a signer, is of an account without a key under conditions
+func controlledAccount(l interface {
+	signer(eco, key int64) (signerRow, error)
+}, id int64) (bool, error) {
+	r, err := l.signer(consts.DefaultTokenEcosystem, id)
+	return r.found && r.controlled && len(r.pub) == 0, err
+}
+
 func (dbLedger) FeeGrant(wallet, account int64) (*sqldb.FeeGrant, error) {
 	return sqldb.GetFeeGrant(nil, wallet, account)
 }
@@ -188,6 +199,8 @@ func (b *batchLedger) signer(eco, key int64) (signerRow, error) {
 	}
 	return r, ledgerError(err)
 }
+
+func (b *batchLedger) ControlledAccount(id int64) (bool, error) { return controlledAccount(b, id) }
 
 func (b *batchLedger) EcosystemWallet(eco int64) (int64, error) {
 	if w, ok := b.wallets[eco]; ok {

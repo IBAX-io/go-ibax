@@ -132,6 +132,18 @@ func TestFeeGrantPays(t *testing.T) {
 	require.Equal(t, paid.Mul(decimal.NewFromInt(2)).String(), used.String())
 }
 
+// TestFeeWalletKeyed (B6 design 6.2): a wallet row whose account has a key, or no conditions, pays
+// for no one, grant or not
+func TestFeeWalletKeyed(t *testing.T) {
+	tx, dbTx := feeDB(t, "", 1e15)
+	feeGrant(t, tx, 1e15, 0)
+	require.NoError(t, feeRun(dbTx).prepareMultiPay())
+	require.NoError(t, tx.Exec(`UPDATE "1_keys" SET pub = ? WHERE id = ? AND ecosystem = 1`, []byte{9}, feeWallet).Error)
+	require.ErrorContains(t, feeRun(dbTx).prepareMultiPay(), "current balance is not enough")
+	require.NoError(t, tx.Exec(`UPDATE "1_keys" SET pub = '', conditions = '' WHERE id = ? AND ecosystem = 1`, feeWallet).Error)
+	require.ErrorContains(t, feeRun(dbTx).prepareMultiPay(), "current balance is not enough")
+}
+
 // TestFeeGrantPenalty (B6 T7): a contract that fails is charged as a penalty, which the wallet pays
 // and the grant counts
 func TestFeeGrantPenalty(t *testing.T) {

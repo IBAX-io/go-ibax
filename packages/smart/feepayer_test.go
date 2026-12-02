@@ -22,13 +22,17 @@ type fakeFeeReader struct {
 	grants  map[[2]int64]*sqldb.FeeGrant
 	cats    map[int64]int64
 	ecos    map[int64]*sqldb.Ecosystem
+	keyed   map[int64]bool
 	err     error
 }
 
 func newFakeFeeReader() *fakeFeeReader {
 	return &fakeFeeReader{wallets: map[int64]int64{}, grants: map[[2]int64]*sqldb.FeeGrant{},
-		cats: map[int64]int64{}, ecos: map[int64]*sqldb.Ecosystem{}}
+		cats: map[int64]int64{}, ecos: map[int64]*sqldb.Ecosystem{}, keyed: map[int64]bool{}}
 }
+
+// ControlledAccount: every account is without a key under conditions but those keyed
+func (r *fakeFeeReader) ControlledAccount(id int64) (bool, error) { return !r.keyed[id], r.err }
 
 func (r *fakeFeeReader) EcosystemWallet(eco int64) (int64, error) { return r.wallets[eco], r.err }
 func (r *fakeFeeReader) FeeGrant(wallet, account int64) (*sqldb.FeeGrant, error) {
@@ -88,6 +92,9 @@ func TestResolveFeePayer(t *testing.T) {
 		FeePayer{Payer: ecoWallet, Type: PaymentType_EcosystemAddress, Grant: g, TokenEco: 5, Period: at / 100})
 	check("a grant to another signer", feeTx(12, 5, 0, 0, ""), FeePayer{Payer: 12, Type: PaymentType_ContractCaller, TokenEco: 1})
 	check("the ecosystem wallet does not pay for a contract a wallet binds", feeTx(signer, 5, bound, 5, ""), signerPays)
+	r.keyed[ecoWallet] = true
+	check("a wallet row of a keyed account is no wallet (6.2)", feeTx(signer, 5, 0, 0, ""), signerPays)
+	delete(r.keyed, ecoWallet)
 
 	b := r.grant(2, bound, signer, 1<<3)
 	check("a grant of the bound wallet", feeTx(signer, 5, bound, 6, ""),

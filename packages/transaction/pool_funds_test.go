@@ -42,6 +42,15 @@ func (l *fakeLedger) EcosystemWallet(eco int64) (int64, error) {
 	return l.wallets[eco], l.err
 }
 
+func (l *fakeLedger) ControlledAccount(id int64) (bool, error) { return controlledAccount(l, id) }
+
+// ecosystemWallet makes the account the wallet of the ecosystem, an account without a key under
+// conditions
+func (l *fakeLedger) ecosystemWallet(eco, id int64) {
+	l.wallets[eco] = id
+	l.signers[account(id)] = signerRow{found: true, controlled: true}
+}
+
 func (l *fakeLedger) FeeGrant(wallet, account int64) (*sqldb.FeeGrant, error) {
 	l.reads++
 	return l.grants[[2]int64{wallet, account}], l.err
@@ -244,7 +253,7 @@ func TestPoolFundsGrant(t *testing.T) {
 	poolLimits(t, 100, 1<<20, 100, 10)
 	l := newFakeLedger()
 	const ecoWallet, bound = 50, 60
-	l.wallets[1] = ecoWallet
+	l.ecosystemWallet(1, ecoWallet)
 	l.cats[0] = 0
 	l.balances[account(ecoWallet)] = decimal.NewFromInt(2)
 	l.balances[account(bound)] = decimal.NewFromInt(100)
