@@ -34,29 +34,36 @@ const (
 	KindApply    = "apply"    // the node applies a block another node made
 	KindReceived = "received" // a block the node got from another node, parsed before it runs
 	KindPropose  = "propose"  // a proposer of the BFT consensus makes its proposal
+	KindRound    = "round"    // the driver of the BFT consensus commits a decided height and moves to the next
 )
 
 // The stages of a block execution
 const (
-	StageExpand  = "expand"  // filling in the block of a compact proposal from the queue and the proposer
-	StageVerify  = "verify"  // verifying in parallel the signatures of the transactions of another node's block
-	StagePrepare = "prepare" // reading the outputs and the parameters the transactions need
-	StageExecute = "execute" // running the transactions
-	StageAfter   = "after"   // writing the logs, with the statuses, and the rollbacks of the transactions
-	StageStream  = "stream"  // writing the logs, with the statuses, and the rollbacks of the committed transactions while the block runs
-	StageInsert  = "insert"  // inserting the block
-	StageCommit  = "commit"  // committing the database transaction
-	StageNotify  = "notify"  // sending the notifications
-	StageTotal   = "total"   // the whole execution
-	StageParse   = "parse"   // parsing the block from its bytes
-	StageLag     = "lag"     // the proposer starts its round after the validators started it, as far as it knows
-	StageWait    = "wait"    // the proposer waits for its clock to pass the time of the last block
-	StageCollect = "collect" // the proposer takes the transactions of its block from the queue
-	StageCheck   = "check"   // reading the previous header, checking the header, the transactions and the sign of a block
-	StageBehind  = "behind"  // from the time of the proposed block to the end of the proposal
-	StageValid   = "valid"   // valid(v) of a proposal from its arrival: the wait for the executor and the check
-	StageLead    = "lead"    // from the end of the node's last block, the pool not empty, to the start of the collection of its next one
-	StageCycle   = "cycle"   // from the end of the node's last block, the pool not empty, to the end of its next one
+	StageExpand   = "expand"    // filling in the block of a compact proposal from the queue and the proposer
+	StageVerify   = "verify"    // verifying in parallel the signatures of the transactions of another node's block
+	StagePrepare  = "prepare"   // reading the outputs and the parameters the transactions need
+	StageExecute  = "execute"   // running the transactions
+	StageAfter    = "after"     // writing the logs, with the statuses, and the rollbacks of the transactions
+	StageStream   = "stream"    // writing the logs, with the statuses, and the rollbacks of the committed transactions while the block runs
+	StageInsert   = "insert"    // inserting the block
+	StageCommit   = "commit"    // committing the database transaction
+	StageNotify   = "notify"    // sending the notifications
+	StageTotal    = "total"     // the whole execution
+	StageParse    = "parse"     // parsing the block from its bytes
+	StageLag      = "lag"       // the proposer starts its round after the validators started it, as far as it knows
+	StageWait     = "wait"      // the proposer waits for its clock to pass the time of the last block
+	StageCollect  = "collect"   // the proposer takes the transactions of its block from the queue
+	StageCheck    = "check"     // reading the previous header, checking the header, the transactions and the sign of a block
+	StageBehind   = "behind"    // from the time of the proposed block to the end of the proposal
+	StageValid    = "valid"     // valid(v) of a proposal from its arrival: the wait for the executor and the check
+	StageLead     = "lead"      // from the end of the node's last block, the pool not empty, to the start of the collection of its next one
+	StageCycle    = "cycle"     // from the end of the node's last block, the pool not empty, to the end of its next one
+	StageDecide   = "decide"    // from the precommits of a quorum reaching the node to the start of the commit of the decided block
+	StageCertify  = "certify"   // parsing a decided block and checking its certificate
+	StageWrite    = "write"     // writing a decided block and its certificate to the database
+	StagePool     = "pool"      // adding the transactions of a committed block to the window of the duplicates and removing them from the pool
+	StageMove     = "move"      // moving the consensus to the height after the committed block
+	StageExecWait = "exec_wait" // waiting for the executor to execute the block whose execution hash a block carries
 )
 
 // The stages of a transaction execution
@@ -327,6 +334,14 @@ var (
 		Help: "Proposals sized down because a validator's executor was behind.",
 	})
 
+	// BftDriverEvent is the time the driver of the BFT consensus, one goroutine, took for each of
+	// its events, by event: what it does for one waits for it to end, the messages of the others too
+	BftDriverEvent = prometheus.NewHistogramVec(prometheus.HistogramOpts{
+		Namespace: namespace, Name: "bft_driver_event_seconds",
+		Help:    "Time the BFT consensus driver took for each of its events, by event.",
+		Buckets: durationBuckets,
+	}, []string{"event"})
+
 	// BlockDecodes is the uses of a block of the consensus, the check of its proposal, its commit and
 	// its execution, by whether the node parsed the block for it or took the block it parsed before
 	BlockDecodes = prometheus.NewCounterVec(prometheus.CounterOpts{
@@ -342,7 +357,7 @@ func init() {
 		BlockStage, BlockTxs, BlockStatements, TxStage, TxResults, TxRuns, TxExecutions,
 		ContractTime, ContractFuel, ContractStatements, ContractRows, ContractRuns, ContractResults, StateFallbacks, StateFlush, StateFlushRows, DBStatements, DBCache,
 		SignVerify, SignVerifyCached, TxPool, LockWait, LockHold, DaemonRun, APIRequest, TCPRequest,
-		BftDiscardedTxs, BftExecLag, BftExecIdle, BftPersistWait, BftPersistBarriers, BftExecRate, BftPaceRate, BftPaceBehind, BlockDecodes,
+		BftDiscardedTxs, BftExecLag, BftExecIdle, BftPersistWait, BftPersistBarriers, BftExecRate, BftPaceRate, BftPaceBehind, BftDriverEvent, BlockDecodes,
 	)
 }
 

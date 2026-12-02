@@ -146,6 +146,17 @@ func (w *bftWatch) precommit(v *bft.Vote, now time.Time) {
 	}
 }
 
+// quorum is when the precommits of a quorum for a block of the height of the watch reached the
+// node, zero if they did not yet or height is another one
+func (w *bftWatch) quorum(height uint64) time.Time {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if height != w.height {
+		return time.Time{}
+	}
+	return w.quorumAt
+}
+
 // decided is when the precommits of a quorum for the block of the height before the watch reached
 // the node, zero if it did not see them or height is another one
 func (w *bftWatch) decided(height uint64) time.Time {

@@ -97,6 +97,7 @@ func (a bftApp) Value(height uint64, round uint32) (_ []byte, _ bft.Hash, err er
 	if err := a.exec.wait(a.ctx, h-consts.BftExecDepth, deadline); err != nil {
 		return nil, bft.Hash{}, err
 	}
+	metrics.BlockStage.WithLabelValues(metrics.KindPropose, metrics.StageExecWait).Observe(metrics.Since(start))
 	prev := &sqldb.BlockChain{}
 	found, err := prev.GetMeta(nil, h-1)
 	if err != nil {
@@ -259,6 +260,7 @@ func (a bftApp) Valid(height uint64, hash bft.Hash, bin []byte) bool {
 	}()
 	propose, _, _ := syspar.GetBftTimeouts()
 	err := a.exec.wait(a.ctx, int64(height)-consts.BftExecDepth, start.Add(propose))
+	metrics.BlockStage.WithLabelValues(metrics.KindTrial, metrics.StageExecWait).Observe(metrics.Since(start))
 	if err == nil {
 		err = block.CheckProposal(bin, int64(height), hash)
 	}

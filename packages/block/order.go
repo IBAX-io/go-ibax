@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/IBAX-io/go-ibax/packages/bft"
 	"github.com/IBAX-io/go-ibax/packages/conf/syspar"
@@ -260,10 +261,12 @@ func (b *Block) checkOrderedTxs() error {
 // once, in the window of the duplicates, and out of the pool. Block 1 is executed as it is
 // committed.
 func Commit(binData []byte, cert *bft.Certificate) (*Block, error) {
+	start := time.Now()
 	b, err := Certify(binData, cert)
 	if err != nil {
 		return nil, err
 	}
+	metrics.BlockStage.WithLabelValues(metrics.KindRound, metrics.StageCertify).Observe(metrics.Since(start))
 	c := &sqldb.BftCertificate{
 		Height: b.Header.BlockId,
 		Round:  int64(cert.Round),
@@ -285,6 +288,7 @@ func Commit(binData []byte, cert *bft.Certificate) (*Block, error) {
 
 // commitOrdered writes the ordered block and its certificate, and spends its transactions
 func (b *Block) commitOrdered(c *sqldb.BftCertificate) error {
+	start := time.Now()
 	dbTx, err := sqldb.StartTransaction()
 	if err != nil {
 		return err
@@ -314,8 +318,11 @@ func (b *Block) commitOrdered(c *sqldb.BftCertificate) error {
 	if err := dbTx.Commit(); err != nil {
 		return err
 	}
+	pool := time.Now()
+	metrics.BlockStage.WithLabelValues(metrics.KindRound, metrics.StageWrite).Observe(pool.Sub(start).Seconds())
 	b.addToWindow()
 	transaction.TxPool.Remove(b.hashes())
+	metrics.BlockStage.WithLabelValues(metrics.KindRound, metrics.StagePool).Observe(metrics.Since(pool))
 	return nil
 }
 

@@ -105,6 +105,11 @@ type nodeProfile struct {
 	// said to the validators; ExecIdleS the time it was idle while a committed block waited
 	ExecRate  float64 `json:"exec_rate"`
 	ExecIdleS float64 `json:"exec_idle_s"`
+	// PersistWaitS is the time the BFT executor waited for the persist of the block before the one
+	// it ran
+	PersistWaitS float64 `json:"persist_wait_s"`
+	// DriverEventS is the time the driver of the BFT consensus took for its events, by event
+	DriverEventS map[string]float64 `json:"driver_event_s"`
 	// LockWaitS and LockHoldS are the time spent waiting for and holding DBLock
 	LockWaitS float64 `json:"dblock_wait_s"`
 	LockHoldS float64 `json:"dblock_hold_s"`
@@ -120,7 +125,7 @@ func profileOf(node string, d samples, seconds float64) nodeProfile {
 	p := nodeProfile{
 		Node: node, Blocks: map[string]float64{}, StageMs: map[string]float64{}, TxsPerBlock: map[string]float64{},
 		StatementsPerTx: map[string]float64{}, TxStageUs: map[string]float64{}, Statements: map[string]float64{},
-		TxRuns: map[string]float64{},
+		TxRuns: map[string]float64{}, DriverEventS: map[string]float64{},
 	}
 	for _, run := range txRunLabels {
 		p.TxRuns[run] = 0
@@ -175,6 +180,10 @@ func profileOf(node string, d samples, seconds float64) nodeProfile {
 			}
 		case key == "ibax_bft_exec_idle_seconds":
 			p.ExecIdleS = s.sum
+		case key == "ibax_bft_persist_wait_seconds":
+			p.PersistWaitS = s.sum
+		case strings.HasPrefix(key, "ibax_bft_driver_event_seconds{"):
+			p.DriverEventS[labels(key, "ibax_bft_driver_event_seconds")["event"]] = s.sum
 		case key == "ibax_dblock_wait_seconds":
 			p.LockWaitS = s.sum
 		case key == "ibax_dblock_hold_seconds":

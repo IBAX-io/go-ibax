@@ -47,6 +47,10 @@ ibax_bft_exec_rate_txs_count ` + itoa(blocks) + `
 ibax_bft_exec_idle_seconds_bucket{le="+Inf"} ` + itoa(blocks) + `
 ibax_bft_exec_idle_seconds_sum ` + itoa(seconds) + `
 ibax_bft_exec_idle_seconds_count ` + itoa(blocks) + `
+# TYPE ibax_bft_driver_event_seconds histogram
+ibax_bft_driver_event_seconds_bucket{event="proposal",le="+Inf"} ` + itoa(blocks) + `
+ibax_bft_driver_event_seconds_sum{event="proposal"} ` + itoa(seconds) + `
+ibax_bft_driver_event_seconds_count{event="proposal"} ` + itoa(blocks) + `
 # TYPE process_cpu_seconds_total counter
 process_cpu_seconds_total ` + itoa(cpu) + `
 `
@@ -62,10 +66,12 @@ process_cpu_seconds_total ` + itoa(cpu) + `
 		"statements a tx": p.StatementsPerTx["generate"], "signature checks": p.SignVerifies, "cores": p.CPUCores,
 		"parallel runs": p.TxRuns["parallel"], "early runs": p.TxRuns["early"], "again runs": p.TxRuns["again"],
 		"paced proposals": p.PaceSized, "pace rate": p.PaceRate, "paced behind": p.PaceBehind, "exec rate": p.ExecRate, "exec idle s": p.ExecIdleS,
+		"driver proposal s": p.DriverEventS["proposal"],
 	} {
 		want := map[string]float64{"generate blocks": 4, "total ms": 2000, "txs a block": 200, "statements a tx": 5, "signature checks": 2400, "cores": 2,
 			"parallel runs": 760, "early runs": 0, "again runs": 40,
-			"paced proposals": 4, "pace rate": 2000, "paced behind": 2, "exec rate": 2400, "exec idle s": 8}[name]
+			"paced proposals": 4, "pace rate": 2000, "paced behind": 2, "exec rate": 2400, "exec idle s": 8,
+			"driver proposal s": 8}[name]
 		if got != want {
 			t.Errorf("%s: %v, want %v", name, got, want)
 		}

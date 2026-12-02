@@ -409,6 +409,9 @@ func (d *bftDriver) give(m any) {
 }
 
 func (d *bftDriver) event(e any) {
+	defer func(start time.Time) {
+		metrics.BftDriverEvent.WithLabelValues(eventName(e)).Observe(metrics.Since(start))
+	}(time.Now())
 	if bftStopped() {
 		return
 	}
@@ -431,6 +434,27 @@ func (d *bftDriver) event(e any) {
 	}
 }
 
+// eventName is the name of an event of the driver in BftDriverEvent
+func eventName(e any) string {
+	switch e := e.(type) {
+	case bftExpired:
+		return "expired"
+	case bftNext:
+		return "next"
+	case bftWork:
+		return "work"
+	case *bft.Proposal:
+		return "proposal"
+	case *bft.Vote:
+		if e.Type == bft.TypePrecommit {
+			return "precommit"
+		}
+		return "prevote"
+	default:
+		return "other"
+	}
+}
+
 // moveHeight is syncHeight, and reports whether the machine is at the height after the last
 // committed block
 func (d *bftDriver) moveHeight() bool {
@@ -447,6 +471,9 @@ func (d *bftDriver) moveHeight() bool {
 }
 
 func (d *bftDriver) tick() {
+	defer func(start time.Time) {
+		metrics.BftDriverEvent.WithLabelValues("tick").Observe(metrics.Since(start))
+	}(time.Now())
 	d.svc.SetPeers(bftPeers(d.logger))
 	d.saveUnsaved()
 	if bftStopped() {
@@ -593,13 +620,18 @@ func (d *bftDriver) saveUnsaved() {
 // commit commits the block of a decision with its certificate, unless the synchronization
 // committed the height first; a commit that fails leaves the height to the synchronization
 func (d *bftDriver) commit(c *bft.Commit) {
+	if at := d.watch.quorum(c.Height); !at.IsZero() {
+		metrics.BlockStage.WithLabelValues(metrics.KindRound, metrics.StageDecide).Observe(metrics.Since(at))
+	}
 	if !commitDecision(d.logger, c) {
 		return
 	}
+	move := time.Now()
 	if err := d.syncHeight(); err != nil {
 		d.logger.WithFields(log.Fields{"type": consts.BlockError, "error": err}).Error("moving to the next height")
 		return
 	}
+	metrics.BlockStage.WithLabelValues(metrics.KindRound, metrics.StageMove).Observe(metrics.Since(move))
 	// posted, not started here: a machine of one validator decides in Start, and its commit would
 	// start the next height within this one
 	d.post(bftNext{})
