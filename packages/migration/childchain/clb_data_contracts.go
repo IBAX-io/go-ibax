@@ -5,85 +5,6 @@ package childchain
 var contractsDataSQL = `
 INSERT INTO "1_contracts" (id, name, value, token_id, conditions, app_id, ecosystem)
 VALUES
-	(next_id('1_contracts'), 'AccessControlMode', 'contract AccessControlMode {
-    data {
-        VotingId int "optional"
-    }
-
-    func decentralizedAutonomous(){
-        if !DBFind("@1ecosystems").Where({"id":$ecosystem_id,"control_mode":2}).Row(){
-            warning "control mode DAO error"
-        }
-        var prev string
-        prev = $stack[0]
-        if Len($stack) > 3{
-            prev = $stack[Len($stack) - 3]
-        }
-        if prev != "@1VotingDecisionCheck" {
-            warning LangRes("@1contract_start_votingdecisioncheck_only")
-        }
-
-        // The voting must be the one that VotingDecisionCheck executes now (decision 2), not any
-        // accepted voting
-        $voting = DBFind("@1votings").Where({"ecosystem": $ecosystem_id, "id": $VotingId, "flags->decision": 2, "voting->name":{"$begin":"voting_for_control_mode_template"}}).Columns("voting->type_decision,flags->success,voting->type").Row()
-        if !$voting {
-            warning LangRes("@1voting_not_found")
-        }
-        if Int($voting["voting.type"]) != 2 {
-            warning LangRes("@1voting_type_invalid")
-        }
-        if Int($voting["voting.type_decision"]) != 4 {
-            warning LangRes("@1voting_error_decision")
-        }
-        if Int($voting["flags.success"]) != 1 {
-            warning LangRes("@1voting_error_success")
-        }
-    }
-    func chooseControl(){
-        $control = DBFind("@1ecosystems").Where({"id":$ecosystem_id,"control_mode":{"$in":["1","2"]}}).Row()
-        if !$control{
-            warning "control mode error"
-        }
-
-        if $control["control_mode"] == 2 && $VotingId{
-            decentralizedAutonomous()
-            return
-        }
-        DeveloperCondition()
-    }
-    conditions {
-        $VotingId = Int($VotingId)
-        chooseControl()
-        $result = $control["control_mode"]
-    }
-}
-', '%[1]d', 'ContractConditions("MainCondition")', '1', '%[1]d'),
-	(next_id('1_contracts'), 'AccessVoteTempRun', 'contract AccessVoteTempRun {
-    data {
-        ContractAccept string "optional"
-        ContractAcceptParams map "optional"
-    }
-
-    func votingCheck(){
-        var app_id int
-        app_id = Int(DBFind("@1applications").Where({"ecosystem": $ecosystem_id, "name": "Basic"}).One("id"))
-        $templateId = Int(DBFind("@1app_params").Where({"app_id": app_id, "name": "voting_template_control_mode", "ecosystem": $ecosystem_id}).One("value"))
-        if $templateId == 0 {
-            warning LangRes("@1template_id_not_found")
-        }
-    }
-
-    action {
-        votingCheck()
-        var temp map
-        temp["TemplateId"] = $templateId
-        temp["Duration"] = 7
-        temp["ContractAccept"] = $ContractAccept
-        temp["ContractAcceptParams"] = JSONEncode($ContractAcceptParams)
-        CallContract("@1VotingTemplateRun",temp)
-    }
-}
-', '%[1]d', 'ContractConditions("MainCondition")', '1', '%[1]d'),
 	(next_id('1_contracts'), 'BindWallet', 'contract BindWallet {
 	data {
 		Id  int
@@ -183,22 +104,6 @@ VALUES
         DBUpdateExt("@1delayed_contracts", {"id":$Id}, {"counter": $counter})
 
         UpdateNodesBan($block_time)
-    }
-}
-', '%[1]d', 'ContractConditions("MainCondition")', '1', '%[1]d'),
-	(next_id('1_contracts'), 'DAODecisionCondition', '// This contract is used to set the rights of an ecosystem in the "DAO" control mode (control_mode 2):
-// only the contracts that an accepted system voting (type 2) runs have them.
-// @1VotingDecisionCheck marks a system voting as being executed before it runs the contract of the
-// voting''s subject with the subject''s parameters, and sets the voting''s decision after the voting''s
-// contracts, in the same transaction. So a marked voting exists only while the contracts of its
-// decision run. Only a template creates a system voting, and its subject is fixed when it is created;
-// a voting that a member creates directly runs its contracts with the rights of the transaction''s signer.
-
-contract DAODecisionCondition {
-    conditions {
-        if !DBFind("@1votings").Where({"ecosystem": $ecosystem_id, "voting->type": "2", "flags->decision": "2"}).One("id") {
-            warning Sprintf(LangRes("@1x_not_access_action"), "DAODecisionCondition")
-        }
     }
 }
 ', '%[1]d', 'ContractConditions("MainCondition")', '1', '%[1]d'),
