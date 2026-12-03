@@ -1446,8 +1446,12 @@ func ColumnCondition(sc *SmartContract, tableName, name, coltype, permissions st
 		}
 	}
 	tblName := qb.GetTableName(sc.TxSmart.EcosystemID, tableName)
+	// Changing the permission of an existing column changes the permissions of the table: it takes
+	// the changing_tables parameter of the ecosystem, the right that changes the permissions of a
+	// table. validateAccess and PermColumn name only the calling contract, so this is the check of
+	// the signer.
 	if isExist {
-		return nil
+		return sc.AccessRights("changing_tables", false)
 	}
 	count, err := sc.DbTransaction.GetColumnCount(tblName)
 	if err != nil {
