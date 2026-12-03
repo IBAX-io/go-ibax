@@ -648,7 +648,22 @@ func (sc *SmartContract) EvalIf(conditions string, eco int64) (bool, error) {
 	prev := sc.nameEco
 	sc.nameEco = eco
 	defer func() { sc.nameEco = prev }()
+	defer sc.asEcosystem(eco)()
 	return sc.VM.EvalIf(conditions, uint32(eco), sc.getExtend())
+}
+
+// asEcosystem makes eco the ecosystem of the transaction until the function it returns is called: the
+// expression of a row of eco, and every contract it calls, is evaluated as one of eco. $ecosystem_id,
+// EcosysParam, AppParam with $ecosystem_id, RoleAccess and a short table name are those of eco, so
+// a condition such as @1DeveloperCondition checks the founder and the roles of the ecosystem whose
+// row it guards, not those of the ecosystem the transaction came from.
+func (sc *SmartContract) asEcosystem(eco int64) func() {
+	txEco := sc.TxSmart.EcosystemID
+	if eco == 0 || eco == txEco {
+		return func() {}
+	}
+	sc.TxSmart.EcosystemID = eco
+	return func() { sc.TxSmart.EcosystemID = txEco }
 }
 
 // nameEcosystem is the ecosystem a short name of a contract means: that of the row whose

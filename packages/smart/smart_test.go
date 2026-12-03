@@ -211,3 +211,35 @@ func TestEvalIfRowEcosystem(t *testing.T) {
 		require.Equal(t, c.stack[0] == "@7B", ContractAccess(sc, "B"), c.cond)
 	}
 }
+
+// The expression of a row of ecosystem 1 evaluated in a transaction of ecosystem 7 runs as one of
+// ecosystem 1: $ecosystem_id, and so the condition contracts it calls (their EcosysParam,
+// RoleAccess, short table names), are of ecosystem 1. The transaction is of 7 again afterwards,
+// after an error too.
+func TestEvalIfRowContext(t *testing.T) {
+	InitVM()
+	sc := &SmartContract{
+		VM:         script.GetVM(),
+		TxSmart:    &types.SmartTransaction{Header: &types.Header{EcosystemID: 7}, MaxSum: "100000"},
+		TxContract: &Contract{Name: "@7Tx", Extend: map[string]any{}},
+		Key:        &sqldb.Key{},
+	}
+	for _, c := range []struct {
+		cond string
+		eco  int64
+		want bool
+	}{
+		{`$ecosystem_id == 1`, 1, true},
+		{`$ecosystem_id == 7`, 1, false},
+		{`$ecosystem_id == 7`, 7, true},
+		{`$ecosystem_id == 7`, 0, true},
+	} {
+		got, err := sc.EvalIf(c.cond, c.eco)
+		require.NoError(t, err, c.cond)
+		require.Equal(t, c.want, got, "%s in a row of ecosystem %d", c.cond, c.eco)
+		require.EqualValues(t, 7, sc.TxSmart.EcosystemID, "the transaction is of its ecosystem again")
+	}
+	_, err := sc.EvalIf(`P0NoSuchFunction()`, 1)
+	require.Error(t, err)
+	require.EqualValues(t, 7, sc.TxSmart.EcosystemID, "the transaction is of its ecosystem after an error")
+}
