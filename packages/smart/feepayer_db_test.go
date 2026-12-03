@@ -314,3 +314,35 @@ func TestFeeGrantOvershoot(t *testing.T) {
 	require.True(t, over.LessThanOrEqual(v), "over %s, V(1) %s", over, v)
 	require.ErrorIs(t, feeRun(dbTx).prepareMultiPay(), ErrFeeGrantQuota)
 }
+
+// TestFeeGrantVmCostRate (B6 E-1): under a grant, the conversion_rate of the vmCost category of the
+// fee mode does not scale what the wallet pays. The rate applied to the payment of the signer to
+// the wallet, which a grant removes. With the rate at 200, the vmCost of each leg the wallet pays
+// is TxUsedCost × fuel_rate(e) × 10^(digits(e) − digits(1)), and the wallet's balance in e falls by
+// exactly the fees of the leg, so V(e) = max_fuel_tx × fuel_rate(e) × 10^(digits(e) − digits(1)).
+func TestFeeGrantVmCostRate(t *testing.T) {
+	mode := `{"fee_mode_detail":{"vmCost_fee":{"flag":"2","conversion_rate":"200"},"storage_fee":{"flag":"2","conversion_rate":"200"},
+		"expedite_fee":{"flag":"1","conversion_rate":"100"}},"follow_fuel":1}`
+	tx, dbTx := feeDB(t, mode, 1e15)
+	feeGrant(t, tx, 1e15, 1e15)
+	sc := feeRun(dbTx)
+	require.NoError(t, sc.prepareMultiPay())
+	require.Len(t, sc.multiPays, 2)
+	require.NoError(t, sc.payContract(false))
+	digits1 := sc.multiPays[0].Ecosystem.Digits
+	for _, leg := range sc.multiPays {
+		want := sc.TxUsedCost.Mul(leg.FuelRate).Mul(decimal.New(1, int32(leg.Ecosystem.Digits-digits1))).Floor()
+		require.True(t, want.IsPositive(), leg.TokenEco)
+		var vm *FuelCategory
+		for i := range leg.FuelCategories {
+			if leg.FuelCategories[i].FuelType == FuelType_vmCost_fee {
+				vm = &leg.FuelCategories[i]
+			}
+		}
+		require.NotNil(t, vm, leg.TokenEco)
+		require.Equal(t, 200.0, vm.ConversionRate, "the fee mode states the rate")
+		require.Equal(t, want.String(), vm.Fees().String(), "vmCost of ecosystem %d at the native rate", leg.TokenEco)
+		paid := decimal.NewFromInt(1e15).Sub(feeAmount(t, tx, leg.TokenEco, feeWallet))
+		require.Equal(t, leg.GetPayMoney().String(), paid.String(), "the wallet pays the fees of the leg in %d", leg.TokenEco)
+	}
+}
