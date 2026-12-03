@@ -213,3 +213,39 @@ func TestFeeLegs(t *testing.T) {
 	g.Period = p.Period - 1
 	require.NoError(t, checkGrantLeft(p, legs), "the usage of an earlier period is not counted")
 }
+
+// TestFeeLegsTwoTokens (B6 E-2): when the ecosystem of the transaction and the token of the
+// contract's owner (Owner.TokenID) differ and both have tokens whose fee modes take fees in them,
+// the wallet still pays two legs, ecosystem 1 and one token ecosystem T, never three. The ecosystem
+// wallet pays in the ecosystem of the transaction and drops the Owner.TokenID leg; a bound wallet
+// pays in Owner.TokenID and drops the leg of the ecosystem of the transaction.
+func TestFeeLegsTwoTokens(t *testing.T) {
+	const signer, ecoWallet, bound, txEco, ownerToken = 11, 21, 31, 5, 6
+	r := newFakeFeeReader()
+	r.wallets[txEco] = ecoWallet
+	r.cats[7] = 0
+	mode := `{"fee_mode_detail":{"storage_fee":{"flag":"2"},"expedite_fee":{"flag":"1"}},"follow_fuel":1}`
+	r.ecos[txEco] = &sqldb.Ecosystem{ID: txEco, TokenSymbol: "FIVE", FeeModeInfo: mode}
+	r.ecos[ownerToken] = &sqldb.Ecosystem{ID: ownerToken, TokenSymbol: "SIX", FeeModeInfo: mode}
+	r.grant(1, ecoWallet, signer, 1)
+	r.grant(2, bound, signer, 1)
+
+	legsOf := func(name string, sc *SmartContract, payer int64) []int64 {
+		t.Helper()
+		p, err := sc.ResolveFeePayer(r, 1)
+		require.NoError(t, err, name)
+		require.Equal(t, int64(payer), p.Payer, name)
+		legs, err := sc.FeeLegs(r, p, 100)
+		require.NoError(t, err, name)
+		var ecos []int64
+		for _, l := range legs {
+			require.Equal(t, int64(payer), l.FromID, name)
+			ecos = append(ecos, l.TokenEco)
+		}
+		return ecos
+	}
+	require.Equal(t, []int64{1, txEco}, legsOf("the ecosystem wallet: no leg of Owner.TokenID",
+		feeTx(signer, txEco, 0, ownerToken, ""), ecoWallet))
+	require.Equal(t, []int64{1, ownerToken}, legsOf("a bound wallet: no leg of the ecosystem of the transaction",
+		feeTx(signer, txEco, bound, ownerToken, ""), bound))
+}
