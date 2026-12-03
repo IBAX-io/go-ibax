@@ -47,11 +47,6 @@ func blocksCollection(ctx context.Context, d *daemon) (err error) {
 		return updateChainBft(ctx, d)
 	}
 
-	//if !NtpDriftFlag {
-	//	d.logger.WithFields(log.Fields{"type": consts.Ntpdate}).Error("ntp time not ntpdate")
-	//	return nil
-	//}
-
 	host, maxBlockID, err := getHostWithMaxID(ctx, d.logger)
 	if err != nil {
 		d.logger.WithError(err).Warn("on checking best host")

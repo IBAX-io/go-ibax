@@ -14,9 +14,7 @@ import (
 )
 
 const (
-	ntpPool        = "pool.ntp.org"  // ntpPool is the NTP server to query for the current time
-	ntpChecks      = 3               // Number of measurements to do against the NTP server
-	driftThreshold = 1 * time.Second // Allowed clock drift before warning user
+	ntpChecks = 3 // Number of measurements to do against the NTP server
 )
 
 // durationSlice attaches the methods of sort.Interface to []time.Duration,
@@ -26,21 +24,6 @@ type durationSlice []time.Duration
 func (s durationSlice) Len() int           { return len(s) }
 func (s durationSlice) Less(i, j int) bool { return s[i] < s[j] }
 func (s durationSlice) Swap(i, j int)      { s[i], s[j] = s[j], s[i] }
-
-// CheckClockDrift queries an NTP server for clock drifts and warns the user if
-// one large enough is detected.
-func CheckClockDrift() (bool, error) {
-	drift, err := sntpDrift(ntpPool+":123", ntpChecks)
-	if err != nil {
-		return false, err
-	}
-	//fmt.Println("drift:"+ strconv.FormatInt(drift.Milliseconds(),10))
-	if drift < -driftThreshold || drift > driftThreshold {
-		return false, nil
-	}
-
-	return true, nil
-}
 
 // ClockDrift is how far the clock of the node is ahead of the NTP server at host:port, behind it
 // if it is negative

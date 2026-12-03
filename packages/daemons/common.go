@@ -18,8 +18,6 @@ import (
 	"github.com/IBAX-io/go-ibax/packages/conf/syspar"
 	"github.com/IBAX-io/go-ibax/packages/service/node"
 
-	"github.com/IBAX-io/go-ibax/packages/storage/sqldb"
-
 	"github.com/IBAX-io/go-ibax/packages/conf"
 	"github.com/IBAX-io/go-ibax/packages/consts"
 	"github.com/IBAX-io/go-ibax/packages/converter"
@@ -32,7 +30,6 @@ import (
 var (
 	// MonitorDaemonCh is monitor daemon channel
 	MonitorDaemonCh = make(chan []string, 100)
-	NtpDriftFlag    = false
 )
 
 type daemon struct {
@@ -110,7 +107,6 @@ func StartDaemons(ctx context.Context, daemonsToStart []string) {
 		}
 	}()
 
-	//go Ntp_Work(ctx)
 	// ctx, cancel := context.WithCancel(context.Background())
 	// utils.CancelFunc = cancel
 	// utils.ReturnCh = make(chan string)
@@ -139,43 +135,6 @@ func getHostPort(h string) string {
 		return h
 	}
 	return fmt.Sprintf("%s:%d", h, consts.DefaultTcpPort)
-}
-
-// ntp
-func Ntp_Work(ctx context.Context) {
-	var count = 0
-	for {
-		select {
-		case <-ctx.Done():
-			log.Error("Ntp_Work done his work")
-			return
-		case <-time.After(time.Second * 4):
-			b, err := utils.CheckClockDrift()
-			if err != nil {
-				log.WithFields(log.Fields{"daemon_name Ntp_Work err": err.Error()}).Error("Ntp_Work")
-			} else {
-				if b {
-					NtpDriftFlag = true
-					count = 0
-				} else {
-					count++
-				}
-				if count > 10 {
-					var sp sqldb.PlatformParameter
-					count, err := sp.GetNumberOfHonorNodes()
-					if err != nil {
-						log.WithFields(log.Fields{"Ntp_Work GetNumberOfHonorNodes  err": err.Error()}).Error("GetNumberOfHonorNodes")
-					} else {
-						if NtpDriftFlag && count > 1 {
-							NtpDriftFlag = false
-						}
-					}
-
-				}
-			}
-
-		}
-	}
 }
 
 func generateProcessBlockNew(blockHeader *types.BlockHeader, txs []*transaction.Transaction) error {
