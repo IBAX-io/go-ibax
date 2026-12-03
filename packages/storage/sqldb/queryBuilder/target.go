@@ -133,7 +133,22 @@ func canonicalEcosystem(v any) (int64, error) {
 			return eco, nil
 		}
 	}
-	return 0, fmt.Errorf("%w: ecosystem %#v is not a canonical positive integer", ErrCrossEcosystem, v)
+	return 0, fmt.Errorf("%w: ecosystem %s is not a canonical positive integer", ErrCrossEcosystem, ecosystemText(v))
+}
+
+// ecosystemText is a value given as an ecosystem as an error tells it: the same on every node, a
+// string quoted, an integer as a number, any other value by its type alone (the text of a map or
+// a pointer would differ from node to node)
+func ecosystemText(v any) string {
+	switch value := v.(type) {
+	case string:
+		return strconv.Quote(value)
+	case int64:
+		return strconv.FormatInt(value, 10)
+	case int:
+		return strconv.Itoa(value)
+	}
+	return fmt.Sprintf("of type %T", v)
 }
 
 // fieldColumn is the column a field of a statement writes: without the sign of an increment, the

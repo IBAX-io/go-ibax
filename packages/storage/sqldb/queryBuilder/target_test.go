@@ -128,3 +128,20 @@ func TestWriteTargetBuilderShape(t *testing.T) {
 		}
 	}
 }
+
+// The error of a value that is not an ecosystem is the same on every node: a map, a list or a
+// pointer is told by its type, not by its text
+func TestEcosystemErrorText(t *testing.T) {
+	op := types.NewMap()
+	op.Set("$gt", 0)
+	for v, want := range map[any]string{
+		"01": `ecosystem "01" is`, int64(-1): `ecosystem -1 is`, 0: `ecosystem 0 is`,
+		op: `ecosystem of type *types.Map is`, 1.5: `ecosystem of type float64 is`,
+	} {
+		_, err := canonicalEcosystem(v)
+		require.ErrorIs(t, err, ErrCrossEcosystem)
+		require.Contains(t, err.Error(), want)
+	}
+	_, err := canonicalEcosystem([]any{int64(1)})
+	require.Contains(t, err.Error(), `ecosystem of type []interface {} is`)
+}
