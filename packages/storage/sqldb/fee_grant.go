@@ -40,6 +40,13 @@ func GetFeeGrant(db *DbTransaction, payer, account int64) (*FeeGrant, error) {
 	return g, nil
 }
 
+// HasFeeGrants tells whether the wallet payer granted any account: a wallet without grants pays
+// for no signer, so its grant of an account need not be read
+func HasFeeGrants(db *DbTransaction, payer int64) (bool, error) {
+	var row struct{ ID int64 }
+	return isFound(GetDB(db).Table("1_fee_grants").Select("id").Where("payer = ?", payer).Take(&row))
+}
+
 // GetFeeGrantByID is the grant of the id, nil for none
 func GetFeeGrantByID(db *DbTransaction, id int64) (*FeeGrant, error) {
 	g := &FeeGrant{}

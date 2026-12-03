@@ -28,6 +28,9 @@ var ErrFeeGrantQuota = errors.New("the fee grant has not the least fee of the tr
 type FeeReader interface {
 	// EcosystemWallet is the wallet of the ecosystem, 0 for none
 	EcosystemWallet(eco int64) (int64, error)
+	// HasGrants tells whether the wallet granted any account; FeeGrant of a wallet without grants
+	// is nil for each account
+	HasGrants(wallet int64) (bool, error)
 	// FeeGrant is the grant of the wallet to the account, nil for none
 	FeeGrant(wallet, account int64) (*sqldb.FeeGrant, error)
 	// FeeCategory is the category of the contract of the id, and whether it has one
@@ -154,6 +157,11 @@ func (sc *SmartContract) ResolveFeePayer(r FeeReader, at int64) (FeePayer, error
 	}
 	if wallet == 0 || wallet == signer.Payer {
 		return signer, nil
+	}
+	// a wallet without grants has none of the signer: the transactions of a chain without grants
+	// read no grant of their signers, only whether the wallet has any, which is of the block
+	if has, err := r.HasGrants(wallet); err != nil || !has {
+		return signer, err
 	}
 	g, err := r.FeeGrant(wallet, signer.Payer)
 	if err != nil || g == nil || g.Suspended != 0 || g.ExpiresAt != 0 && at > g.ExpiresAt || g.PeriodSeconds < 1 {
@@ -316,6 +324,10 @@ type scFeeReader struct{ sc *SmartContract }
 
 func (r scFeeReader) EcosystemWallet(eco int64) (int64, error) {
 	return sqldb.GetEcosystemWallet(r.sc.DbTransaction, eco)
+}
+
+func (r scFeeReader) HasGrants(wallet int64) (bool, error) {
+	return sqldb.HasFeeGrants(r.sc.DbTransaction, wallet)
 }
 
 func (r scFeeReader) FeeGrant(wallet, account int64) (*sqldb.FeeGrant, error) {

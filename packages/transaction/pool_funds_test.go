@@ -51,6 +51,16 @@ func (l *fakeLedger) ecosystemWallet(eco, id int64) {
 	l.signers[account(id)] = signerRow{found: true, controlled: true}
 }
 
+func (l *fakeLedger) HasGrants(wallet int64) (bool, error) {
+	l.reads++
+	for k := range l.grants {
+		if k[0] == wallet {
+			return true, l.err
+		}
+	}
+	return false, l.err
+}
+
 func (l *fakeLedger) FeeGrant(wallet, account int64) (*sqldb.FeeGrant, error) {
 	l.reads++
 	return l.grants[[2]int64{wallet, account}], l.err

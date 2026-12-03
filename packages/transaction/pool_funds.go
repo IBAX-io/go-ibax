@@ -114,6 +114,8 @@ func walletRow(l interface {
 	return smart.ClassifyWalletRow(r.found, r.pub, r.controlled), err
 }
 
+func (dbLedger) HasGrants(wallet int64) (bool, error) { return sqldb.HasFeeGrants(nil, wallet) }
+
 func (dbLedger) FeeGrant(wallet, account int64) (*sqldb.FeeGrant, error) {
 	return sqldb.GetFeeGrant(nil, wallet, account)
 }
@@ -142,6 +144,7 @@ type batchLedger struct {
 	outs     map[fundsBucket]outputsRead
 	signers  map[fundsBucket]signerRow
 	wallets  map[int64]int64
+	has      map[int64]bool
 	grants   map[[2]int64]*sqldb.FeeGrant
 	cats     map[int64]categoryRead
 	ecos     map[int64]*sqldb.Ecosystem
@@ -160,7 +163,7 @@ type outputsRead struct {
 func newBatchLedger() *batchLedger {
 	return &batchLedger{ledger: poolLedger, accounts: make(map[fundsBucket][2]decimal.Decimal),
 		outs: make(map[fundsBucket]outputsRead), signers: make(map[fundsBucket]signerRow),
-		wallets: make(map[int64]int64), grants: make(map[[2]int64]*sqldb.FeeGrant),
+		wallets: make(map[int64]int64), has: make(map[int64]bool), grants: make(map[[2]int64]*sqldb.FeeGrant),
 		cats: make(map[int64]categoryRead), ecos: make(map[int64]*sqldb.Ecosystem)}
 }
 
@@ -211,6 +214,17 @@ func (b *batchLedger) EcosystemWallet(eco int64) (int64, error) {
 		b.wallets[eco] = w
 	}
 	return w, ledgerError(err)
+}
+
+func (b *batchLedger) HasGrants(wallet int64) (bool, error) {
+	if has, ok := b.has[wallet]; ok {
+		return has, nil
+	}
+	has, err := b.ledger.HasGrants(wallet)
+	if err == nil {
+		b.has[wallet] = has
+	}
+	return has, ledgerError(err)
 }
 
 func (b *batchLedger) FeeGrant(wallet, account int64) (*sqldb.FeeGrant, error) {

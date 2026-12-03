@@ -24,6 +24,8 @@ type fakeFeeReader struct {
 	ecos    map[int64]*sqldb.Ecosystem
 	keyed   map[int64]bool
 	err     error
+	// grantReads counts the reads of a grant of an account
+	grantReads int
 }
 
 func newFakeFeeReader() *fakeFeeReader {
@@ -40,7 +42,16 @@ func (r *fakeFeeReader) WalletRow(id int64) (WalletRow, error) {
 }
 
 func (r *fakeFeeReader) EcosystemWallet(eco int64) (int64, error) { return r.wallets[eco], r.err }
+func (r *fakeFeeReader) HasGrants(wallet int64) (bool, error) {
+	for k := range r.grants {
+		if k[0] == wallet {
+			return true, r.err
+		}
+	}
+	return false, r.err
+}
 func (r *fakeFeeReader) FeeGrant(wallet, account int64) (*sqldb.FeeGrant, error) {
+	r.grantReads++
 	return r.grants[[2]int64{wallet, account}], r.err
 }
 func (r *fakeFeeReader) FeeCategory(contract int64) (int64, bool, error) {
@@ -69,6 +80,32 @@ func feeTx(signer, eco, wallet, token int64, expedite string) *SmartContract {
 			Owner: &script.OwnerInfo{TableID: 7, WalletID: wallet, TokenID: token}}}},
 		TxSmart: &types.SmartTransaction{Header: &types.Header{KeyID: signer, EcosystemID: eco}, Expedite: expedite},
 	}
+}
+
+// TestResolveFeePayerReadsNoGrant: a wallet without grants pays for no signer, and its grant of
+// the signer is not read; a wallet with grants of other accounts reads the one of the signer
+func TestResolveFeePayerReadsNoGrant(t *testing.T) {
+	const signer, ecoWallet, bound = 11, 21, 31
+	r := newFakeFeeReader()
+	r.wallets[5] = ecoWallet
+	r.cats[7] = 3
+	signerPays := FeePayer{Payer: signer, Type: PaymentType_ContractCaller, TokenEco: 1}
+	for _, sc := range []*SmartContract{feeTx(signer, 5, 0, 0, ""), feeTx(signer, 5, bound, 5, "")} {
+		got, err := sc.ResolveFeePayer(r, 1000)
+		require.NoError(t, err)
+		require.Equal(t, signerPays, got)
+	}
+	require.Zero(t, r.grantReads)
+
+	r.grant(1, ecoWallet, 12, 1<<3)
+	got, err := feeTx(signer, 5, 0, 0, "").ResolveFeePayer(r, 1000)
+	require.NoError(t, err)
+	require.Equal(t, signerPays, got)
+	require.Equal(t, 1, r.grantReads)
+
+	r.err = errors.New("down")
+	_, err = feeTx(signer, 5, bound, 5, "").ResolveFeePayer(r, 1000)
+	require.Error(t, err, "an error of whether the wallet has grants")
 }
 
 // TestResolveFeePayer (B6 T2): the wallet the contract binds, otherwise the wallet of the
