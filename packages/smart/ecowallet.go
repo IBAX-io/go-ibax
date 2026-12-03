@@ -26,6 +26,7 @@ const EcosystemWalletAttempts = crypto.EcosystemWalletAttempts
 var (
 	errControllerName     = errors.New("ecosystem_wallet_controller names a contract that is not of ecosystem 1 or does not exist")
 	errControllerUnset    = errors.New("ecosystem_wallet_controller is not set")
+	errControllerMissing  = errors.New("ecosystem_wallet_controller names no deployed contract of ecosystem 1")
 	errEcosystemWalletIDs = fmt.Errorf("the %d ids of the ecosystem wallet are all occupied", EcosystemWalletAttempts)
 	errEcosystemWalletRow = errors.New("the row of the ecosystem wallet is not of an account without a key under the controller")
 
@@ -82,12 +83,18 @@ func PickEcosystemWallet(h []byte, eco int64, occupied func(id int64) (*sqldb.Ke
 	return 0, 0, fmt.Errorf("%w: ecosystem %d", errEcosystemWalletIDs, eco)
 }
 
-// ecosystemWalletController is the controller of the wallets the engine creates; no ecosystem is
-// created while it names no contract
-func ecosystemWalletController() (string, error) {
+// ecosystemWalletController is the controller of the wallets the engine creates; exists tells
+// whether a contract of ecosystem 1 is deployed. No ecosystem is created while it names no
+// deployed contract (B6 D3-5): the first block sets the parameter before the contracts of the
+// genesis are imported, so the genesis deploys the controller before it creates any ecosystem, and
+// no wallet is ever created under conditions that name nothing.
+func ecosystemWalletController(exists func(name string) bool) (string, error) {
 	controller := syspar.SysString(syspar.EcosystemWalletController)
 	if err := CheckControllerName(controller); err != nil {
 		return "", fmt.Errorf("%w: %w", errControllerUnset, err)
+	}
+	if !exists(controller) {
+		return "", fmt.Errorf("%w: %q", errControllerMissing, controller)
 	}
 	return controller, nil
 }

@@ -572,7 +572,9 @@ func CreateEcosystem(sc *SmartContract, wallet int64, name string) (int64, error
 	if err := validateAccess(sc, "CreateEcosystem"); err != nil {
 		return 0, err
 	}
-	controller, err := ecosystemWalletController()
+	controller, err := ecosystemWalletController(func(name string) bool {
+		return VMGetContract(sc.VM, name, consts.DefaultTokenEcosystem) != nil
+	})
 	if err != nil {
 		return 0, err
 	}

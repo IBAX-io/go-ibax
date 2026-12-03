@@ -157,6 +157,14 @@ func TestCreateEcosystemWalletController(t *testing.T) {
 	require.ErrorIs(t, err, errControllerUnset)
 }
 
+// TestCreateEcosystemControllerDeployed (B6 D3-5): with the controller set to the full name of a
+// contract of ecosystem 1 that is not deployed, no ecosystem is created
+func TestCreateEcosystemControllerDeployed(t *testing.T) {
+	sc, _ := ecoWalletTestContract(t, "@1NoSuchController")
+	_, err := CreateEcosystem(sc, sc.Key.ID, "b6 controller not deployed")
+	require.ErrorIs(t, err, errControllerMissing)
+}
+
 // TestEcosystemWalletControllerParameter (T14): @1UpdatePlatformParam sets it to one full name of a
 // deployed contract of ecosystem 1, and refuses a short or undeployed name
 func TestEcosystemWalletControllerParameter(t *testing.T) {
