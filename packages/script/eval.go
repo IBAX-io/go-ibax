@@ -14,12 +14,14 @@ import (
 )
 
 type evalCode struct {
+	State  uint32
 	Source string
 	Code   *CodeBlock
 }
 
-// The compiled conditions by the checksum of their source. Blocks play them, and so do API requests
-// that read tables and render pages, each in a goroutine of its own
+// The compiled conditions by the checksum of their ecosystem and source: a short name of a contract
+// called in a condition is the contract of the ecosystem it is compiled for. Blocks play them, and
+// so do API requests that read tables and render pages, each in a goroutine of its own
 var (
 	evalsMutex sync.RWMutex
 	evals      = make(map[uint64]*evalCode)
@@ -48,18 +50,24 @@ func (vm *VM) compileCondition(input string, state uint32) (*CodeBlock, error) {
 	if err != nil {
 		return nil, err
 	}
-	crc := crypto.CalcChecksum([]byte(input))
+	crc := evalChecksum(input, state)
 	evalsMutex.Lock()
-	evals[crc] = &evalCode{Source: input, Code: block}
+	evals[crc] = &evalCode{State: state, Source: input, Code: block}
 	evalsMutex.Unlock()
 	return block, nil
 }
 
-// compiledEval is the compiled condition of the source, nil when there is none yet
-func compiledEval(input string) *CodeBlock {
+// evalChecksum is the key of a condition compiled for the ecosystem. Two conditions of one key
+// are told apart by their ecosystem and source: the later compiled replaces the other.
+func evalChecksum(input string, state uint32) uint64 {
+	return crypto.CalcChecksum([]byte(input)) ^ uint64(state)*0x9e3779b97f4a7c15
+}
+
+// compiledEval is the condition compiled for the ecosystem, nil when there is none yet
+func compiledEval(input string, state uint32) *CodeBlock {
 	evalsMutex.RLock()
 	defer evalsMutex.RUnlock()
-	if eval, ok := evals[crypto.CalcChecksum([]byte(input))]; ok && eval.Source == input {
+	if eval, ok := evals[evalChecksum(input, state)]; ok && eval.State == state && eval.Source == input {
 		return eval.Code
 	}
 	return nil
@@ -70,7 +78,7 @@ func (vm *VM) EvalIf(input string, state uint32, vars map[string]any) (bool, err
 	if len(input) == 0 {
 		return true, nil
 	}
-	code := compiledEval(input)
+	code := compiledEval(input, state)
 	if code == nil {
 		var err error
 		if code, err = vm.compileCondition(input, state); err != nil {
