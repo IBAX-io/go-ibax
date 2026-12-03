@@ -12,6 +12,7 @@ import (
 	"io"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -75,16 +76,106 @@ type colMeta struct {
 	hasDef, defOK bool
 }
 
-// check is a check constraint col >= bound or col > bound on a numeric column
+// check is a term of a check constraint on a numeric or integer column: a bound, col >= bound,
+// col > bound, col <= bound or col < bound, or, of an integer column, a set, col = ANY (ARRAY[...]).
+// A constraint is the terms joined by AND; a NULL value holds every term, as PostgreSQL passes a
+// check that is NULL
 type check struct {
-	col    string
-	strict bool
-	bound  numeric
+	col string
+	// upper tells the bound is the highest value, strict that the value may not be the bound
+	upper, strict bool
+	bound         numeric
 	// boundInt is the text of the bound when it is an integer, "" for others
 	boundInt string
+	// in are the texts of the integers of a set, nil for a bound
+	in []string
 }
 
-var checkRe = regexp.MustCompile(`^CHECK \(\(\(?"?([a-z_][a-z0-9_]*)"?\)? (>=|>) \(?'?(-?[0-9]+(?:\.[0-9]+)?)'?\)?(?:::numeric)?\)\)$`)
+var (
+	checkBoundRe = regexp.MustCompile(`^\(\(?"?([a-z_][a-z0-9_]*)"?\)? (>=|>|<=|<) \(?'?(-?[0-9]+(?:\.[0-9]+)?)'?\)?(?:::numeric)?\)$`)
+	checkInRe    = regexp.MustCompile(`^\("?([a-z_][a-z0-9_]*)"? = ANY \(ARRAY\[([^\]]+)\]\)\)$`)
+	checkIntRe   = regexp.MustCompile(`^\(?(-?[0-9]+)\)?(?:::(?:bigint|integer|smallint))?$`)
+)
+
+// parseCheck is the terms of the definition of a check constraint, as pg_get_constraintdef outputs
+// it, on the columns of m; false for a constraint the state cannot evaluate
+func (m *tableMeta) parseCheck(def string) ([]check, bool) {
+	e, ok := strings.CutPrefix(def, "CHECK (")
+	if !ok || !strings.HasSuffix(e, ")") {
+		return nil, false
+	}
+	e = e[:len(e)-1]
+	terms := []string{e}
+	if _, ok := m.checkTerm(e); !ok && strings.HasPrefix(e, "(") && strings.HasSuffix(e, ")") {
+		terms = strings.Split(e[1:len(e)-1], " AND ")
+	}
+	var ks []check
+	for _, t := range terms {
+		k, ok := m.checkTerm(t)
+		if !ok {
+			return nil, false
+		}
+		ks = append(ks, k)
+	}
+	return ks, true
+}
+
+// checkTerm is a term of a check constraint; false for one the state cannot evaluate
+func (m *tableMeta) checkTerm(t string) (check, bool) {
+	if mt := checkBoundRe.FindStringSubmatch(t); mt != nil {
+		cm := m.byName[mt[1]]
+		bound, ok := parseNumeric(mt[3])
+		if cm == nil || cm.typ.kind != kNumeric && cm.typ.kind != kInt || !ok {
+			return check{}, false
+		}
+		k := check{col: mt[1], upper: mt[2][0] == '<', strict: len(mt[2]) == 1, bound: bound}
+		if bound.scale == 0 {
+			k.boundInt = bound.String()
+		}
+		return k, true
+	}
+	mt := checkInRe.FindStringSubmatch(t)
+	if mt == nil {
+		return check{}, false
+	}
+	if cm := m.byName[mt[1]]; cm == nil || cm.typ.kind != kInt {
+		return check{}, false
+	}
+	k := check{col: mt[1]}
+	for _, x := range strings.Split(mt[2], ", ") {
+		xm := checkIntRe.FindStringSubmatch(x)
+		if xm == nil {
+			return check{}, false
+		}
+		n, err := strconv.ParseInt(xm[1], 10, 64)
+		if err != nil {
+			return check{}, false
+		}
+		k.in = append(k.in, strconv.FormatInt(n, 10))
+	}
+	return k, true
+}
+
+// holds tells the value v of the column holds the term
+func (k *check) holds(v string) bool {
+	if k.in != nil {
+		return canonInt(v) && slices.Contains(k.in, v)
+	}
+	var d int
+	if k.boundInt != "" && canonInt(v) {
+		d = compareCanonInt(v, k.boundInt)
+	} else {
+		n, ok := parseNumeric(v)
+		if !ok {
+			return false
+		}
+		d = n.add(k.bound.neg()).sign()
+	}
+	if k.upper {
+		d = -d
+	}
+	return d > 0 || d == 0 && !k.strict
+}
 
 // metaQuery reads the columns, keys, constraints and triggers of a table as one row of json
 const metaQuery = `SELECT c.relkind::text,
@@ -193,22 +284,12 @@ func loadMeta(ctx context.Context, q driver.QueryerContext, table string) (*tabl
 			m.writable = false
 			continue
 		}
-		mt := checkRe.FindStringSubmatch(k.Def)
-		if mt == nil {
+		ks, ok := m.parseCheck(k.Def)
+		if !ok {
 			m.writable = false
 			continue
 		}
-		cm := m.byName[mt[1]]
-		bound, ok := parseNumeric(mt[3])
-		if cm == nil || cm.typ.kind != kNumeric && cm.typ.kind != kInt || !ok {
-			m.writable = false
-			continue
-		}
-		k := check{col: mt[1], strict: mt[2] == ">", bound: bound}
-		if bound.scale == 0 {
-			k.boundInt = bound.String()
-		}
-		m.checks = append(m.checks, k)
+		m.checks = append(m.checks, ks...)
 	}
 	return m, nil
 }
@@ -275,22 +356,9 @@ func (m *tableMeta) checkRow(r stateRow) bool {
 			return false
 		}
 	}
-	for _, k := range m.checks {
-		v := r[m.colIndex(k.col)]
-		if v == nil {
-			continue
-		}
-		var d int
-		if k.boundInt != "" && canonInt(*v) {
-			d = compareCanonInt(*v, k.boundInt)
-		} else {
-			n, ok := parseNumeric(*v)
-			if !ok {
-				return false
-			}
-			d = n.add(k.bound.neg()).sign()
-		}
-		if d < 0 || k.strict && d == 0 {
+	for i := range m.checks {
+		k := &m.checks[i]
+		if v := r[m.colIndex(k.col)]; v != nil && !k.holds(*v) {
 			return false
 		}
 	}
