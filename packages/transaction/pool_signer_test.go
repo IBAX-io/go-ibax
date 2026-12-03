@@ -13,6 +13,7 @@ import (
 
 	"github.com/IBAX-io/go-ibax/packages/common/crypto"
 	"github.com/IBAX-io/go-ibax/packages/converter"
+	"github.com/IBAX-io/go-ibax/packages/storage/sqldb"
 )
 
 // signerTx is smartTx signed by priv, with the key in the header when header is not nil
@@ -109,9 +110,9 @@ func TestPoolSignerRule(t *testing.T) {
 // The batch reads the row of each signer once
 func TestPoolSignerBatchRead(t *testing.T) {
 	l := newFakeLedger()
-	b := &batchLedger{ledger: l, signers: map[fundsBucket]signerRow{}}
+	b := &batchLedger{ledger: l, rows: map[fundsBucket]keyRead{}}
 	for range 3 {
-		if _, err := b.signer(1, 4); err != nil {
+		if _, err := b.row(1, 4); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -119,12 +120,38 @@ func TestPoolSignerBatchRead(t *testing.T) {
 		t.Fatalf("%d reads", l.reads)
 	}
 	l.err = errors.New("down")
-	if _, err := b.signer(1, 5); !errors.Is(err, errPoolLedger) {
+	if _, err := b.row(1, 5); !errors.Is(err, errPoolLedger) {
 		t.Fatalf("an error of the ledger: %v", err)
 	}
 }
 
-// The pool reads the signer from 1_keys: its key, its conditions, blocked or deleted
+// The signer of a transaction of ecosystem 1 who pays its fee is one read of its row for the
+// check of the signer and for its balance
+func TestPoolSignerAndBalanceOneRead(t *testing.T) {
+	l := newFakeLedger()
+	l.signers[account(1)] = signerRow{found: true}
+	l.balances[account(1)] = decimal.NewFromInt(5)
+	b := &batchLedger{ledger: l, rows: map[fundsBucket]keyRead{}, wallets: map[int64]int64{}, has: map[int64]bool{},
+		ecos: map[int64]*sqldb.Ecosystem{}}
+	tx := smartTx("a", 1, 0, "Any", "")
+	if err := checkSigner(tx, b); err != nil {
+		t.Fatal(err)
+	}
+	f, err := fundsOf(tx, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !f.parts[0].balance.Equal(decimal.NewFromInt(5)) {
+		t.Fatalf("balance %s", f.parts[0].balance)
+	}
+	// the row of the signer, the wallet of the ecosystem, the ecosystem
+	if l.reads != 3 {
+		t.Fatalf("%d reads", l.reads)
+	}
+}
+
+// The pool reads the signer from 1_keys: its key, its conditions, blocked or deleted; and in the
+// same read the balance and the most the account pays, as GetState reads them
 func TestReadSignerRow(t *testing.T) {
 	db := windowDB(t)
 	for _, r := range []struct {
@@ -132,9 +159,11 @@ func TestReadSignerRow(t *testing.T) {
 		pub              []byte
 		conditions       string
 		blocked, deleted int64
-	}{{-901, []byte{1}, "", 0, 0}, {-902, []byte{}, "@1Withdraw", 0, 0}, {-903, []byte{2}, "", 1, 0}, {-904, []byte{3}, "", 0, 1}} {
-		if err := db.Exec(`INSERT INTO "1_keys" (id, account, pub, conditions, blocked, deleted) VALUES (?, ?, ?, ?, ?, ?)`,
-			r.id, converter.AddressToString(r.id), r.pub, r.conditions, r.blocked, r.deleted).Error; err != nil {
+		amount, maxpay   string
+	}{{-901, []byte{1}, "", 0, 0, "100", "40"}, {-902, []byte{}, "@1Withdraw", 0, 0, "7", "0"}, {-903, []byte{2}, "", 1, 0, "0", "0"},
+		{-904, []byte{3}, "", 0, 1, "3", "9"}} {
+		if err := db.Exec(`INSERT INTO "1_keys" (id, account, pub, conditions, blocked, deleted, amount, maxpay) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			r.id, converter.AddressToString(r.id), r.pub, r.conditions, r.blocked, r.deleted, r.amount, r.maxpay).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -146,9 +175,18 @@ func TestReadSignerRow(t *testing.T) {
 		-905: {},
 	}
 	for id, w := range want {
-		got, err := readSignerRow(1, id)
+		r, err := readKeyRow(1, id)
+		got := r.signer
 		if err != nil {
 			t.Fatal(err)
+		}
+		k := &sqldb.Key{}
+		found, err := k.SetTablePrefix(1).GetState(nil, id)
+		if err != nil || found != got.found {
+			t.Fatalf("%d: GetState %v %v", id, found, err)
+		}
+		if balance, _ := decimal.NewFromString(k.Amount); found && (!balance.Equal(r.balance) || !k.CapableAmount().Equal(r.limit)) {
+			t.Errorf("%d: balance %s limit %s, GetState %s %s", id, r.balance, r.limit, balance, k.CapableAmount())
 		}
 		if got.found != w.found || got.controlled != w.controlled || got.disabled != w.disabled || string(got.pub) != string(w.pub) {
 			t.Errorf("%d: %+v, want %+v", id, got, w)

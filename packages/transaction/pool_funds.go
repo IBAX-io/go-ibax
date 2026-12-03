@@ -66,27 +66,28 @@ type fundsPart struct {
 
 // ledger reads the balances the pool checks
 type ledger interface {
-	// account is the balance of the account and the most it pays in a transaction
-	account(eco, key int64) (balance, limit decimal.Decimal, err error)
+	// row is the row of 1_keys of the account: the signer of a transaction, the balance of the
+	// account and the most it pays in a transaction
+	row(eco, key int64) (keyRead, error)
 	// outputs is what the unspent outputs of the account hold, and how many they are
 	outputs(eco, key int64) (decimal.Decimal, int64, error)
-	// signer is the row of 1_keys of the account that signs a transaction
-	signer(eco, key int64) (signerRow, error)
 	// the reads of the payer of a fee, of the last block
 	smart.FeeReader
 }
 
+// dbLedger reads the last block. What the payer of a fee is resolved of is of a wallet, a
+// contract or an ecosystem, not of the signer: it is kept until the next block commits
+// (sqldb.BlockCache), so the pool reads it once a block.
 type dbLedger struct{}
 
-func (dbLedger) account(eco, key int64) (decimal.Decimal, decimal.Decimal, error) {
-	k := &sqldb.Key{}
-	found, err := k.SetTablePrefix(eco).GetState(nil, key)
-	if err != nil || !found {
-		return decimal.Zero, decimal.Zero, err
-	}
-	balance, _ := decimal.NewFromString(k.Amount)
-	return balance, k.CapableAmount(), nil
-}
+var (
+	poolWallets    sqldb.BlockCache[int64, int64]
+	poolWalletRows sqldb.BlockCache[int64, smart.WalletRow]
+	poolHasGrants  sqldb.BlockCache[int64, bool]
+	poolCategories sqldb.BlockCache[int64, categoryRead]
+)
+
+func (dbLedger) row(eco, key int64) (keyRead, error) { return readKeyRow(eco, key) }
 
 func (dbLedger) outputs(eco, key int64) (decimal.Decimal, int64, error) {
 	var row struct {
@@ -99,29 +100,46 @@ func (dbLedger) outputs(eco, key int64) (decimal.Decimal, int64, error) {
 	return row.Amount, row.Count, err
 }
 
-func (dbLedger) signer(eco, key int64) (signerRow, error) { return readSignerRow(eco, key) }
+func (dbLedger) EcosystemWallet(eco int64) (int64, error) {
+	return poolWallets.Get(eco, func() (int64, bool, error) {
+		w, err := sqldb.GetEcosystemWallet(nil, eco)
+		return w, true, err
+	})
+}
 
-func (dbLedger) EcosystemWallet(eco int64) (int64, error) { return sqldb.GetEcosystemWallet(nil, eco) }
-
-func (l dbLedger) WalletRow(id int64) (smart.WalletRow, error) { return walletRow(l, id) }
+func (l dbLedger) WalletRow(id int64) (smart.WalletRow, error) {
+	return poolWalletRows.Get(id, func() (smart.WalletRow, bool, error) {
+		r, err := walletRow(l, id)
+		return r, true, err
+	})
+}
 
 // walletRow is what the row of the account in ecosystem 1 is, as the ledger reads the row of a
 // signer
 func walletRow(l interface {
-	signer(eco, key int64) (signerRow, error)
+	row(eco, key int64) (keyRead, error)
 }, id int64) (smart.WalletRow, error) {
-	r, err := l.signer(consts.DefaultTokenEcosystem, id)
-	return smart.ClassifyWalletRow(r.found, r.pub, r.controlled), err
+	r, err := l.row(consts.DefaultTokenEcosystem, id)
+	return smart.ClassifyWalletRow(r.signer.found, r.signer.pub, r.signer.controlled), err
 }
 
-func (dbLedger) HasGrants(wallet int64) (bool, error) { return sqldb.HasFeeGrants(nil, wallet) }
+func (dbLedger) HasGrants(wallet int64) (bool, error) {
+	return poolHasGrants.Get(wallet, func() (bool, bool, error) {
+		has, err := sqldb.HasFeeGrants(nil, wallet)
+		return has, true, err
+	})
+}
 
 func (dbLedger) FeeGrant(wallet, account int64) (*sqldb.FeeGrant, error) {
 	return sqldb.GetFeeGrant(nil, wallet, account)
 }
 
 func (dbLedger) FeeCategory(contract int64) (int64, bool, error) {
-	return sqldb.GetFeeCategory(nil, contract)
+	c, err := poolCategories.Get(contract, func() (categoryRead, bool, error) {
+		category, found, err := sqldb.GetFeeCategory(nil, contract)
+		return categoryRead{category, found}, true, err
+	})
+	return c.category, c.found, err
 }
 
 func (dbLedger) Ecosystem(eco int64) (*sqldb.Ecosystem, error) {
@@ -140,14 +158,13 @@ var poolLedger ledger = dbLedger{}
 // errPoolLedger
 type batchLedger struct {
 	ledger
-	accounts map[fundsBucket][2]decimal.Decimal
-	outs     map[fundsBucket]outputsRead
-	signers  map[fundsBucket]signerRow
-	wallets  map[int64]int64
-	has      map[int64]bool
-	grants   map[[2]int64]*sqldb.FeeGrant
-	cats     map[int64]categoryRead
-	ecos     map[int64]*sqldb.Ecosystem
+	rows    map[fundsBucket]keyRead
+	outs    map[fundsBucket]outputsRead
+	wallets map[int64]int64
+	has     map[int64]bool
+	grants  map[[2]int64]*sqldb.FeeGrant
+	cats    map[int64]categoryRead
+	ecos    map[int64]*sqldb.Ecosystem
 }
 
 type categoryRead struct {
@@ -161,22 +178,22 @@ type outputsRead struct {
 }
 
 func newBatchLedger() *batchLedger {
-	return &batchLedger{ledger: poolLedger, accounts: make(map[fundsBucket][2]decimal.Decimal),
-		outs: make(map[fundsBucket]outputsRead), signers: make(map[fundsBucket]signerRow),
-		wallets: make(map[int64]int64), has: make(map[int64]bool), grants: make(map[[2]int64]*sqldb.FeeGrant),
-		cats: make(map[int64]categoryRead), ecos: make(map[int64]*sqldb.Ecosystem)}
+	return &batchLedger{ledger: poolLedger, rows: make(map[fundsBucket]keyRead),
+		outs: make(map[fundsBucket]outputsRead), wallets: make(map[int64]int64), has: make(map[int64]bool),
+		grants: make(map[[2]int64]*sqldb.FeeGrant),
+		cats:   make(map[int64]categoryRead), ecos: make(map[int64]*sqldb.Ecosystem)}
 }
 
-func (b *batchLedger) account(eco, key int64) (decimal.Decimal, decimal.Decimal, error) {
+func (b *batchLedger) row(eco, key int64) (keyRead, error) {
 	k := fundsBucket{eco: eco, key: key}
-	if r, ok := b.accounts[k]; ok {
-		return r[0], r[1], nil
+	if r, ok := b.rows[k]; ok {
+		return r, nil
 	}
-	balance, limit, err := b.ledger.account(eco, key)
+	r, err := b.ledger.row(eco, key)
 	if err == nil {
-		b.accounts[k] = [2]decimal.Decimal{balance, limit}
+		b.rows[k] = r
 	}
-	return balance, limit, ledgerError(err)
+	return r, ledgerError(err)
 }
 
 func (b *batchLedger) outputs(eco, key int64) (decimal.Decimal, int64, error) {
@@ -191,19 +208,11 @@ func (b *batchLedger) outputs(eco, key int64) (decimal.Decimal, int64, error) {
 	return amount, count, ledgerError(err)
 }
 
-func (b *batchLedger) signer(eco, key int64) (signerRow, error) {
-	k := fundsBucket{eco: eco, key: key}
-	if r, ok := b.signers[k]; ok {
-		return r, nil
-	}
-	r, err := b.ledger.signer(eco, key)
-	if err == nil {
-		b.signers[k] = r
-	}
+// WalletRow is of the ledger, which keeps it for the block
+func (b *batchLedger) WalletRow(id int64) (smart.WalletRow, error) {
+	r, err := b.ledger.WalletRow(id)
 	return r, ledgerError(err)
 }
-
-func (b *batchLedger) WalletRow(id int64) (smart.WalletRow, error) { return walletRow(b, id) }
 
 func (b *batchLedger) EcosystemWallet(eco int64) (int64, error) {
 	if w, ok := b.wallets[eco]; ok {
@@ -279,7 +288,9 @@ func fundsOf(t *Transaction, l ledger) (*funds, error) {
 		f := fundsPart{bucket: fundsBucket{eco: ts.EcosystemID, key: ts.KeyID}, amount: value, limit: value}
 		switch {
 		case strings.EqualFold(self.Source, "Account") && strings.EqualFold(self.Target, "UTXO"):
-			f.balance, _, err = l.account(f.bucket.eco, f.bucket.key)
+			var r keyRead
+			r, err = l.row(f.bucket.eco, f.bucket.key)
+			f.balance = r.balance
 		case strings.EqualFold(self.Source, "UTXO") && strings.EqualFold(self.Target, "Account"):
 			f.bucket.outputs = true
 			f.balance, _, err = l.outputs(f.bucket.eco, f.bucket.key)
@@ -316,9 +327,11 @@ func fundsOf(t *Transaction, l ledger) (*funds, error) {
 	f := &funds{parts: make([]fundsPart, 0, len(least)+2)}
 	for _, a := range least {
 		part := fundsPart{bucket: fundsBucket{eco: a.Ecosystem, key: a.Payer}, amount: a.Amount}
-		if part.balance, part.limit, err = l.account(a.Ecosystem, a.Payer); err != nil {
+		r, err := l.row(a.Ecosystem, a.Payer)
+		if err != nil {
 			return nil, err
 		}
+		part.balance, part.limit = r.balance, r.limit
 		f.parts = append(f.parts, part)
 	}
 	if p.Grant != nil {

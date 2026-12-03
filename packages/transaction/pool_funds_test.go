@@ -90,25 +90,22 @@ func (l *fakeLedger) grant(id, wallet, account, categories int64, limit, tokenLi
 	return g
 }
 
-func (l *fakeLedger) account(eco, key int64) (decimal.Decimal, decimal.Decimal, error) {
+// row is the row of the account: its signer, its balance and its limit, which is the balance
+// unless set
+func (l *fakeLedger) row(eco, key int64) (keyRead, error) {
 	l.reads++
 	k := fundsBucket{eco: eco, key: key}
 	limit, ok := l.limits[k]
 	if !ok {
 		limit = l.balances[k]
 	}
-	return l.balances[k], limit, l.err
+	return keyRead{signer: l.signers[k], balance: l.balances[k], limit: limit}, l.err
 }
 
 func (l *fakeLedger) outputs(eco, key int64) (decimal.Decimal, int64, error) {
 	l.reads++
 	k := fundsBucket{eco: eco, key: key, outputs: true}
 	return l.balances[k], l.counts[k], l.err
-}
-
-func (l *fakeLedger) signer(eco, key int64) (signerRow, error) {
-	l.reads++
-	return l.signers[fundsBucket{eco: eco, key: key}], l.err
 }
 
 // smartTx is a transaction of the key that calls a contract the wallet binds, 0 for none
@@ -316,7 +313,7 @@ func TestPoolFundsLedger(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// the wallet of the ecosystem, the ecosystem, the balance of the signer
+	// the wallet of the ecosystem, the ecosystem, the row of the signer
 	if l.reads != 3 {
 		t.Fatalf("reads %d", l.reads)
 	}

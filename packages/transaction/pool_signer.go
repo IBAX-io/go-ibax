@@ -10,6 +10,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/shopspring/decimal"
+
 	"github.com/IBAX-io/go-ibax/packages/common/crypto"
 	"github.com/IBAX-io/go-ibax/packages/converter"
 	"github.com/IBAX-io/go-ibax/packages/storage/sqldb"
@@ -36,13 +38,24 @@ type signerRow struct {
 	disabled   bool
 }
 
-func readSignerRow(eco, key int64) (signerRow, error) {
+// keyRead is what the pool reads of a row of 1_keys: the signer of a transaction and the balance
+// of a payer, which are of one row when the signer pays in the ecosystem of the transaction
+type keyRead struct {
+	signer         signerRow
+	balance, limit decimal.Decimal
+}
+
+// readKeyRow reads the row of the account in the ecosystem once for its signer and its balance;
+// an account without a row has none of either
+func readKeyRow(eco, key int64) (keyRead, error) {
 	k := &sqldb.Key{}
 	found, err := k.SetTablePrefix(eco).Get(nil, key)
 	if err != nil || !found {
-		return signerRow{}, err
+		return keyRead{}, err
 	}
-	return signerRow{found: true, pub: k.PublicKey, controlled: len(k.Conditions) > 0, disabled: k.Disable()}, nil
+	balance, _ := decimal.NewFromString(k.Amount)
+	return keyRead{signer: signerRow{found: true, pub: k.PublicKey, controlled: len(k.Conditions) > 0, disabled: k.Disable()},
+		balance: balance, limit: k.CapableAmount()}, nil
 }
 
 // checkSigner refuses at admission what the signer rule refuses when the transaction runs
@@ -60,7 +73,8 @@ func checkSigner(t *Transaction, l ledger) error {
 	if ts.SignedBy != 0 {
 		return nil
 	}
-	row, err := l.signer(ts.EcosystemID, ts.KeyID)
+	r, err := l.row(ts.EcosystemID, ts.KeyID)
+	row := r.signer
 	if err != nil || !row.found {
 		return err
 	}
