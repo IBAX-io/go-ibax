@@ -731,9 +731,9 @@ func CreateView(sc *SmartContract, vname, columns, where string, applicationID i
 		return logErrorDB(err, "creating view table")
 	}
 	prefix, name := PrefixName(viewName)
-	_, _, err = sc.insert([]string{`name`, `columns`, `wheres`, `app_id`,
+	_, _, err = sc.engineInsert(purposeSchema, `1_views`, sc.TxSmart.EcosystemID, []string{`name`, `columns`, `wheres`, `app_id`,
 		`ecosystem`}, []any{name, string(colout), string(whsout),
-		applicationID, prefix}, `1_views`, noTarget)
+		applicationID, prefix})
 	if err != nil {
 		return logErrorDB(err, "insert table info")
 	}
@@ -960,9 +960,9 @@ func CreateTable(sc *SmartContract, name, columns, permissions string, applicati
 	}
 	prefix, name := PrefixName(tableName)
 
-	_, _, err = sc.insert([]string{`name`, `columns`, `permissions`, `conditions`, `app_id`,
+	_, _, err = sc.engineInsert(purposeSchema, `1_tables`, sc.TxSmart.EcosystemID, []string{`name`, `columns`, `permissions`, `conditions`, `app_id`,
 		`ecosystem`}, []any{name, string(colout), string(permout),
-		`ContractAccess("@1EditTable")`, applicationID, prefix}, `1_tables`, noTarget)
+		`ContractAccess("@1EditTable")`, applicationID, prefix})
 	if err != nil {
 		return logErrorDB(err, "insert table info")
 	}
@@ -1258,8 +1258,8 @@ func PermTable(sc *SmartContract, name, permissions string) error {
 	if !found {
 		return fmt.Errorf(eTableNotFound, name)
 	}
-	_, _, err = sc.update([]string{`permissions`}, []any{string(permout)},
-		`1_tables`, `id`, tbl.ID)
+	_, _, err = sc.engineUpdate(purposeSchema, `1_tables`, sc.TxSmart.EcosystemID, []string{`permissions`}, []any{string(permout)},
+		idWhere(tbl.ID))
 	return err
 }
 
@@ -1595,8 +1595,8 @@ func CreateColumn(sc *SmartContract, tableName, name, colType, permissions strin
 	if err != nil {
 		return
 	}
-	_, _, err = sc.update([]string{`columns`}, []any{string(permout)},
-		`1_tables`, `id`, temp.ID)
+	_, _, err = sc.engineUpdate(purposeSchema, `1_tables`, sc.TxSmart.EcosystemID, []string{`columns`}, []any{string(permout)},
+		idWhere(temp.ID))
 	if err != nil {
 		return err
 	}
@@ -1649,7 +1649,8 @@ func setColumnPermission(sc *SmartContract, tableName, name, permissions string)
 	if err != nil {
 		return err
 	}
-	_, _, err = sc.update([]string{`columns`}, []any{string(permout)}, `1_tables`, `id`, t.ID)
+	_, _, err = sc.engineUpdate(purposeSchema, `1_tables`, sc.TxSmart.EcosystemID, []string{`columns`}, []any{string(permout)},
+		idWhere(t.ID))
 	return err
 }
 
@@ -2426,8 +2427,8 @@ func DelColumn(sc *SmartContract, tableName, name string) (err error) {
 	if err = sc.DbTransaction.AlterTableDropColumn(tblname, name); err != nil {
 		return
 	}
-	_, _, err = sc.update([]string{`columns`}, []any{string(permout)},
-		`1_tables`, `id`, t.ID)
+	_, _, err = sc.engineUpdate(purposeSchema, `1_tables`, sc.TxSmart.EcosystemID, []string{`columns`}, []any{string(permout)},
+		idWhere(t.ID))
 	if err != nil {
 		return err
 	}

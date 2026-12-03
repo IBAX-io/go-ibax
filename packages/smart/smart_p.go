@@ -240,7 +240,7 @@ func updatePlatformParam(sc *SmartContract, name, value, conditions string, chec
 	if len(fields) == 0 {
 		return 0, logErrorShort(errEmpty, consts.EmptyObject)
 	}
-	_, _, err = sc.update(fields, values, "1_platform_parameters", "id", par.ID)
+	_, _, err = sc.engineUpdate(purposePlatformParam, "1_platform_parameters", noTarget, fields, values, idWhere(par.ID))
 	if err != nil {
 		return 0, err
 	}
@@ -283,7 +283,7 @@ func (sc *SmartContract) setHonorNodes(par *sqldb.PlatformParameter, value strin
 	if err := sc.checkBftHonorNodes(par.Value, next); err != nil {
 		return logErrorValue(err, consts.InvalidObject, err.Error(), value)
 	}
-	if _, _, err := sc.update([]string{"value"}, []any{value}, "1_platform_parameters", "id", par.ID); err != nil {
+	if _, _, err := sc.engineUpdate(purposePlatformParam, "1_platform_parameters", noTarget, []string{"value"}, []any{value}, idWhere(par.ID)); err != nil {
 		return err
 	}
 	if err := syspar.SysUpdate(sc.DbTransaction); err != nil {
@@ -625,9 +625,7 @@ func CreateEcosystem(sc *SmartContract, wallet int64, name string) (int64, error
 		return 0, err
 	}
 
-	sc.FullAccess = true
-
-	if _, _, err = DBInsert(sc, "@1applications", types.LoadMap(map[string]any{
+	if err = sc.engineInsertMap(purposeNewEcosystem, `1_applications`, id, types.LoadMap(map[string]any{
 		"name":       "System",
 		"conditions": fmt.Sprintf(`ContractConditions("@%dMainCondition")`, id),
 		"ecosystem":  id,
@@ -636,12 +634,12 @@ func CreateEcosystem(sc *SmartContract, wallet int64, name string) (int64, error
 	}
 	// The contract names of the conditions are full names, of the new ecosystem (gate 6)
 	developer := fmt.Sprintf(`ContractConditions("@%dDeveloperCondition")`, id)
-	if _, _, err = DBInsert(sc, `@1pages`, types.LoadMap(map[string]any{"ecosystem": idStr,
+	if err = sc.engineInsertMap(purposeNewEcosystem, `1_pages`, id, types.LoadMap(map[string]any{"ecosystem": idStr,
 		"name": "default_page", "app_id": appID, "value": SysParamString("default_ecosystem_page"),
 		"menu": "default_menu", "conditions": developer})); err != nil {
 		return 0, logErrorDB(err, "inserting default page")
 	}
-	if _, _, err = DBInsert(sc, `@1menu`, types.LoadMap(map[string]any{"ecosystem": idStr,
+	if err = sc.engineInsertMap(purposeNewEcosystem, `1_menu`, id, types.LoadMap(map[string]any{"ecosystem": idStr,
 		"name": "default_menu", "value": SysParamString("default_ecosystem_menu"), "title": "default", "conditions": developer})); err != nil {
 		return 0, logErrorDB(err, "inserting default menu")
 	}
@@ -654,7 +652,7 @@ func CreateEcosystem(sc *SmartContract, wallet int64, name string) (int64, error
 	// The founder is the same account in the new ecosystem: a key signs there as it signs here, and
 	// an account that contracts control (a multisig wallet) is controlled there by the same
 	// contracts, which run as it with CallContractAs in the transactions of the new ecosystem
-	if _, _, err := DBInsert(sc, `@1keys`, types.LoadMap(map[string]any{
+	if err := sc.engineInsertMap(purposeNewEcosystem, `1_keys`, id, types.LoadMap(map[string]any{
 		"id":         wallet,
 		"account":    converter.AddressToString(wallet),
 		"pub":        string(founder.PublicKey),
@@ -664,7 +662,6 @@ func CreateEcosystem(sc *SmartContract, wallet int64, name string) (int64, error
 		return 0, logErrorDB(err, "inserting key")
 	}
 
-	sc.FullAccess = false
 	// because of we need to know which ecosystem to rollback.
 	// All tables will be deleted so it's no need to rollback data from tables
 	if _, _, err := DBInsert(sc, "@1ecosystems", types.LoadMap(map[string]any{
@@ -711,7 +708,7 @@ func BndWallet(sc *SmartContract, tblid int64, state int64) error {
 		return err
 	}
 
-	if _, _, err := sc.update([]string{"wallet_id"}, []any{sc.actingKeyID()}, "1_contracts", "id", tblid); err != nil {
+	if _, _, err := sc.engineUpdate(purposeContractWallet, "1_contracts", sc.TxSmart.EcosystemID, []string{"wallet_id"}, []any{sc.actingKeyID()}, idWhere(tblid)); err != nil {
 		log.WithFields(log.Fields{"error": err, "contract_id": tblid}).Error("on updating contract wallet")
 		return err
 	}
@@ -725,7 +722,7 @@ func UnbndWallet(sc *SmartContract, tblid int64, state int64) error {
 		return err
 	}
 
-	if _, _, err := sc.update([]string{"wallet_id"}, []any{0}, "1_contracts", "id", tblid); err != nil {
+	if _, _, err := sc.engineUpdate(purposeContractWallet, "1_contracts", sc.TxSmart.EcosystemID, []string{"wallet_id"}, []any{0}, idWhere(tblid)); err != nil {
 		log.WithFields(log.Fields{"error": err, "contract_id": tblid}).Error("on updating contract wallet")
 		return err
 	}
@@ -920,7 +917,7 @@ func TransferSelf(sc *SmartContract, value string, source string, target string)
 			flag = true // The transfer was successful
 			//txOutputs = append(txOutputs, sqldb.SpentInfo{OutputKeyId: toID, OutputValue: value, BlockId: blockId, Ecosystem: ecosystem})
 			totalAmount = totalAmount.Sub(payValue)
-			if balance, err = sc.updateKeyAmount("+", payValue, ecosystem, fromID, types.LoadMap(map[string]any{"id": fromID, "ecosystem": ecosystem})); err != nil {
+			if balance, err = sc.updateKeyAmount(purposeTransferSelf, "+", payValue, ecosystem, fromID, types.LoadMap(map[string]any{"id": fromID, "ecosystem": ecosystem})); err != nil {
 				return false, err
 			}
 		} else {
@@ -952,7 +949,7 @@ func TransferSelf(sc *SmartContract, value string, source string, target string)
 			"type":              int64(GasScenesType_TransferSelf),
 			"created_at":        sc.Timestamp,
 		})
-		_, _, err = sc.insert(values.Keys(), values.Values(), `1_history`, noTarget)
+		_, _, err = sc.engineInsert(purposeTransferSelf, `1_history`, ecosystem, values.Keys(), values.Values())
 		if err != nil {
 			return false, err
 		}
@@ -970,7 +967,7 @@ func TransferSelf(sc *SmartContract, value string, source string, target string)
 			flag = true // The transfer was successful
 			txOutputs = append(txOutputs, sqldb.SpentInfo{OutputIndex: 0, OutputKeyId: fromID, OutputValue: value, BlockId: blockId, Ecosystem: ecosystem, Type: consts.UTXO_Type_Self_Account})
 			totalAmount = totalAmount.Sub(payValue)
-			if balance, err = sc.updateKeyAmount(`-`, payValue, ecosystem, fromID, types.LoadMap(map[string]any{`id`: fromID, `ecosystem`: ecosystem})); err != nil {
+			if balance, err = sc.updateKeyAmount(purposeTransferSelf, `-`, payValue, ecosystem, fromID, types.LoadMap(map[string]any{`id`: fromID, `ecosystem`: ecosystem})); err != nil {
 				return false, err
 			}
 		} else {
@@ -993,7 +990,7 @@ func TransferSelf(sc *SmartContract, value string, source string, target string)
 			"type":              int64(GasScenesType_TransferSelf),
 			"created_at":        sc.Timestamp,
 		})
-		_, _, err = sc.insert(values.Keys(), values.Values(), `1_history`, noTarget)
+		_, _, err = sc.engineInsert(purposeTransferSelf, `1_history`, ecosystem, values.Keys(), values.Values())
 		if err != nil {
 			return false, err
 		}

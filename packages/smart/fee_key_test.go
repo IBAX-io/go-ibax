@@ -48,7 +48,6 @@ func TestFeeKeyIgnoresTablePermissions(t *testing.T) {
 		"the contract may not insert into the keys table")
 
 	require.NoError(t, sc.hasExistKeyID(1, id))
-	require.False(t, sc.FullAccess)
 	found, err := (&sqldb.Key{}).SetTablePrefix(1).Get(sc.DbTransaction, id)
 	require.NoError(t, err)
 	require.True(t, found)

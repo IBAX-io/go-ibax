@@ -95,7 +95,8 @@ func (sc *SmartContract) deleteRow(table string, id int64, generalRollback bool,
 	return selectCost + deleteCost, nil
 }
 
-// noTarget is the target of an engine write, which no permission row checks
+// noTarget is the target of a write to a table that is not shared, which no ecosystem column
+// tells apart
 const noTarget = 0
 
 // insert inserts a row. target is the ecosystem whose permission row was evaluated for a shared
@@ -109,12 +110,6 @@ func (sc *SmartContract) insert(fields []string, ivalues []any,
 func (sc *SmartContract) updateWhere(fields []string, values []any,
 	table string, where *types.Map, target int64) (int64, string, error) {
 	return sc.selectiveLoggingAndUpd(fields, values, table, where, !sc.ChildChain && sc.Rollback, true, target)
-}
-
-func (sc *SmartContract) update(fields []string, values []any,
-	table string, whereField string, whereValue any) (int64, string, error) {
-	return sc.updateWhere(fields, values, table, types.LoadMap(map[string]any{
-		whereField: fmt.Sprint(whereValue)}), noTarget)
 }
 
 // setsID tells whether an update of the fields may change the id of a row: a field names a column,

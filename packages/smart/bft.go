@@ -168,8 +168,8 @@ func BftApplyEvidence(sc *SmartContract, body []byte) (int64, error) {
 	if inBlock >= int64(set.N()) {
 		return 0, logErrorShort(errBftBlockFull, consts.InvalidObject)
 	}
-	_, id, err := sc.insert([]string{"public_key", "height", "round", "kind", "data", "block_id"},
-		[]any{[]byte(key.PublicKey), int64(e.Height), int64(e.Round), int64(e.Kind), body, block}, "1_bft_evidence", noTarget)
+	_, id, err := sc.engineInsert(purposeBft, "1_bft_evidence", noTarget, []string{"public_key", "height", "round", "kind", "data", "block_id"},
+		[]any{[]byte(key.PublicKey), int64(e.Height), int64(e.Round), int64(e.Kind), body, block})
 	if err != nil {
 		return 0, err
 	}
@@ -181,9 +181,9 @@ func BftApplyEvidence(sc *SmartContract, body []byte) (int64, error) {
 	if _, ok := next.Index([]byte(key.PublicKey)); ok {
 		next.Keys = slices.DeleteFunc(next.Keys, func(k []byte) bool { return bytes.Equal(k, []byte(key.PublicKey)) })
 	}
-	_, review, err := sc.insert([]string{"evidence_id", "public_key", "stop_height", "deadline", "status", "validators", "quorum"},
+	_, review, err := sc.engineInsert(purposeBft, "1_bft_reviews", noTarget, []string{"evidence_id", "public_key", "stop_height", "deadline", "status", "validators", "quorum"},
 		[]any{id, []byte(key.PublicKey), stop, sc.blockTime() + syspar.GetBftStopReviewDays()*bftDay, sqldb.BftReviewOpen,
-			int64(next.N()), int64(bft.Quorum(next.N()))}, "1_bft_reviews", noTarget)
+			int64(next.N()), int64(bft.Quorum(next.N()))})
 	if err != nil {
 		return 0, err
 	}
@@ -227,7 +227,7 @@ func BftConcludeReview(sc *SmartContract, id int64, conclusion, reason, version 
 	default:
 		return logErrorShort(errBftConclusion, consts.InvalidObject)
 	}
-	_, _, err = sc.update(fields, values, "1_bft_reviews", "id", id)
+	_, _, err = sc.engineUpdate(purposeBft, "1_bft_reviews", noTarget, fields, values, idWhere(id))
 	return err
 }
 

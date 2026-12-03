@@ -30,8 +30,8 @@ func TestBftTablesDenied(t *testing.T) {
 			t.Errorf("ecosystem %d, table %s: %v", tc.ecosystem, tc.name, err)
 		}
 	}
-	// a write is refused before any permission is read, also with the full access
-	sc := &SmartContract{FullAccess: true, TxSmart: &types.SmartTransaction{Header: &types.Header{EcosystemID: 1}}}
+	// a write is refused before any permission is read
+	sc := &SmartContract{TxSmart: &types.SmartTransaction{Header: &types.Header{EcosystemID: 1}}}
 	for _, table := range []string{"1_bft_evidence", "1_bft_reviews"} {
 		for _, action := range []string{"insert", "update", "delete", "new_column"} {
 			if err := sc.AccessTable(table, action); !errors.Is(err, errBftTable) {

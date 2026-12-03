@@ -258,7 +258,6 @@ func TestExtCallBuiltins(t *testing.T) {
 						TxContract:    &smart.Contract{Name: "@1Test", StackCont: []any{"@1Test"}, Extend: extend},
 						TxSmart:       &types.SmartTransaction{Header: &types.Header{EcosystemID: 1, KeyID: -7331100}},
 						Rand:          rand.New(rand.NewSource(1)),
-						FullAccess:    c.fullAccess,
 					}
 					if !c.noSC {
 						extend[script.Extend_sc] = sc
@@ -302,7 +301,6 @@ type builtinCase struct {
 	typed      bool // the arguments are of the types of the parameters
 	assignable bool // an argument is assignable to its parameter, not of its type
 	noSC       bool // the VM has no contract to pass
-	fullAccess bool // the contract may write any table
 }
 
 func builtinCases(t *testing.T, name string, finfo *script.ExtFuncInfo) []builtinCase {
@@ -324,8 +322,7 @@ func builtinCases(t *testing.T, name string, finfo *script.ExtFuncInfo) []builti
 		}
 	}
 	for _, args := range curated[name] {
-		cases = append(cases, builtinCase{kind: "curated", args: args},
-			builtinCase{kind: "curated full access", args: args, fullAccess: true})
+		cases = append(cases, builtinCase{kind: "curated", args: args})
 	}
 	if restricted[name] {
 		return cases

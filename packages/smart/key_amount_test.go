@@ -149,7 +149,7 @@ func TestUpdateKeyAmount(t *testing.T) {
 			return fresh(sc)
 		})
 		got := run(func(sc *SmartContract) (decimal.Decimal, error) {
-			return sc.updateKeyAmount(c.sign, sum, eco, wallet, where())
+			return sc.updateKeyAmount(purposeFeeCharge, c.sign, sum, eco, wallet, where())
 		})
 		same(c.sign+c.sum, want, got)
 	}

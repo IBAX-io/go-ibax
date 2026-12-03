@@ -360,8 +360,9 @@ func (sc *SmartContract) updateGrantUsage(paid, tokenPaid decimal.Decimal) error
 	if g.Period == p.Period {
 		used, tokenUsed = g.Used, g.TokenUsed
 	}
-	_, _, _, err = sc.writeRows([]string{"period", "used", "token_used"},
-		[]any{p.Period, used.Add(paid).String(), tokenUsed.Add(tokenPaid).String()}, "1_fee_grants",
-		types.LoadMap(map[string]any{"id": g.ID}), !sc.ChildChain && sc.Rollback, true, noTarget)
+	_, _, _, err = sc.engineWriteRows(purposeFeeGrantUsage, "1_fee_grants", noTarget,
+		[]string{"period", "used", "token_used"},
+		[]any{p.Period, used.Add(paid).String(), tokenUsed.Add(tokenPaid).String()},
+		types.LoadMap(map[string]any{"id": g.ID}), !sc.ChildChain && sc.Rollback, true)
 	return err
 }

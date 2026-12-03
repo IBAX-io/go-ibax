@@ -117,11 +117,8 @@ func (sc *SmartContract) createEcosystemWallet(eco int64, controller string) err
 	if err != nil {
 		return err
 	}
-	fullAccess := sc.FullAccess
-	sc.FullAccess = true
-	defer func() { sc.FullAccess = fullAccess }()
 	for _, e := range ecos {
-		if _, _, err = DBInsert(sc, "@1keys", types.LoadMap(map[string]any{
+		if err = sc.engineInsertMap(purposeEcosystemWallet, `1_keys`, e, types.LoadMap(map[string]any{
 			"id": id, "account": converter.AddressToString(id), "pub": "", "conditions": controller, "ecosystem": e,
 		})); err != nil {
 			return logErrorDB(err, "inserting the ecosystem wallet")
@@ -132,7 +129,7 @@ func (sc *SmartContract) createEcosystemWallet(eco int64, controller string) err
 			return err
 		}
 	}
-	if _, _, err = DBInsert(sc, "@1ecosystem_wallets", types.LoadMap(map[string]any{
+	if err = sc.engineInsertMap(purposeEcosystemWallet, `1_ecosystem_wallets`, noTarget, types.LoadMap(map[string]any{
 		"ecosystem": eco, "id": id, "tx_hash": sc.Hash,
 	})); err != nil {
 		return logErrorDB(err, "inserting the row of the ecosystem wallet")

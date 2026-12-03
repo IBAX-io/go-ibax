@@ -245,8 +245,8 @@ func (sc *SmartContract) accountBalanceSingle(eco, id int64) (decimal.Decimal, e
 // account then, as accountBalanceSingle reads it. The balance is the amount the update found less
 // or plus the sum when both are integers: PostgreSQL and the state of the block take them so, and
 // the read would give it. Otherwise the balance is read.
-func (sc *SmartContract) updateKeyAmount(sign string, sum decimal.Decimal, eco, id int64, where *types.Map) (decimal.Decimal, error) {
-	_, _, prev, err := sc.writeRows([]string{sign + "amount"}, []any{sum}, "1_keys", where, !sc.ChildChain && sc.Rollback, true, noTarget)
+func (sc *SmartContract) updateKeyAmount(p enginePurpose, sign string, sum decimal.Decimal, eco, id int64, where *types.Map) (decimal.Decimal, error) {
+	_, _, prev, err := sc.engineWriteRows(p, "1_keys", eco, []string{sign + "amount"}, []any{sum}, where, !sc.ChildChain && sc.Rollback, true)
 	if err != nil {
 		return decimal.Zero, err
 	}
@@ -281,7 +281,7 @@ func (sc *SmartContract) payTaxes(pay *PaymentInfo, sum decimal.Decimal, t GasSc
 	var fromIDBalance decimal.Decimal
 	var err error
 	if pay.FromID != toID {
-		if fromIDBalance, err = sc.updateKeyAmount(`-`, sum, pay.TokenEco, pay.FromID,
+		if fromIDBalance, err = sc.updateKeyAmount(purposeFeeCharge, `-`, sum, pay.TokenEco, pay.FromID,
 			keyWhere(pay.TokenEco, pay.FromID)); err != nil {
 			return err
 		}
@@ -290,7 +290,7 @@ func (sc *SmartContract) payTaxes(pay *PaymentInfo, sum decimal.Decimal, t GasSc
 		return err
 	}
 	fields, values := sc.historyRow(pay, toID, fromIDBalance, sum, t, comment, status)
-	_, _, err = sc.insert(fields, values, `1_history`, noTarget)
+	_, _, err = sc.engineInsert(purposeFeeCharge, `1_history`, pay.TokenEco, fields, values)
 	return err
 }
 
@@ -358,15 +358,11 @@ func (sc *SmartContract) hasExistKeyID(eco, id int64) error {
 }
 
 func (sc *SmartContract) insertFeeKey(eco, id int64) error {
-	fullAccess := sc.FullAccess
-	sc.FullAccess = true
-	defer func() { sc.FullAccess = fullAccess }()
-	_, _, err := DBInsert(sc, "@1keys", types.LoadMap(map[string]any{
+	return sc.engineInsertMap(purposeFeeKey, `1_keys`, eco, types.LoadMap(map[string]any{
 		"id":        id,
 		"account":   converter.IDToAddress(id),
 		"ecosystem": eco,
 	}))
-	return err
 }
 
 func (sc *SmartContract) payFreeContract() bool {

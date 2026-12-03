@@ -13,6 +13,7 @@ import (
 
 	"github.com/IBAX-io/go-ibax/packages/conf/syspar"
 	"github.com/IBAX-io/go-ibax/packages/storage/sqldb"
+	"github.com/IBAX-io/go-ibax/packages/types"
 )
 
 // t5Calls are the calls of a phase of a scenario of TestShapeInvalidation: each phase makes the
@@ -45,9 +46,9 @@ type t5Event struct {
 func t5Column(t *testing.T, c *b7Call) {
 	tr := c.sc.DbTransaction
 	require.NoError(t, tr.AlterTableAddColumn("1_"+b7hTyped, "extra", "timestamp"))
-	_, _, err := c.sc.update([]string{"columns"}, []any{`{"name": "true", "data": "true", "bin": "true", "at": "true",
+	_, _, err := c.sc.engineUpdate(purposeSchema, "1_tables", 1, []string{"columns"}, []any{`{"name": "true", "data": "true", "bin": "true", "at": "true",
 		"day": "true", "tm": "true", "amount": "true", "flag": "true", "extra": "true",
-		"secret": "{\"read\": \"false\", \"update\": \"true\"}", "locked": "ContractAccess(\"@1Nobody\")"}`}, "1_tables", "name", b7hTyped)
+		"secret": "{\"read\": \"false\", \"update\": \"true\"}", "locked": "ContractAccess(\"@1Nobody\")"}`}, types.LoadMap(map[string]any{"name": b7hTyped}))
 	require.NoError(t, err)
 	require.NoError(t, syspar.SysTableColType(tr))
 }
@@ -55,10 +56,10 @@ func t5Column(t *testing.T, c *b7Call) {
 // t5Permission changes the permissions of the columns of the custom table as PermColumn does past
 // its access check: bin is no longer read
 func t5Permission(t *testing.T, c *b7Call) {
-	_, _, err := c.sc.update([]string{"columns"}, []any{`{"name": "true", "data": "true",
+	_, _, err := c.sc.engineUpdate(purposeSchema, "1_tables", 1, []string{"columns"}, []any{`{"name": "true", "data": "true",
 		"bin": "{\"read\": \"false\", \"update\": \"true\"}", "at": "true", "day": "true", "tm": "true",
 		"amount": "true", "flag": "true", "secret": "{\"read\": \"false\", \"update\": \"true\"}",
-		"locked": "ContractAccess(\"@1Nobody\")"}`}, "1_tables", "name", b7hTyped)
+		"locked": "ContractAccess(\"@1Nobody\")"}`}, types.LoadMap(map[string]any{"name": b7hTyped}))
 	require.NoError(t, err)
 }
 

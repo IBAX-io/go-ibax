@@ -64,7 +64,6 @@ func (s *FeeSettlement) Settle(dbTx *sqldb.DbTransaction, header *types.BlockHea
 	})
 	sc := &SmartContract{
 		Rollback:      true,
-		FullAccess:    true,
 		TxSmart:       &types.SmartTransaction{Header: &types.Header{EcosystemID: 1}},
 		BlockHeader:   header,
 		Hash:          SettlementHash,
@@ -78,7 +77,7 @@ func (s *FeeSettlement) Settle(dbTx *sqldb.DbTransaction, header *types.BlockHea
 		if err := sc.hasExistKeyID(a.ecosystem, a.recipient); err != nil {
 			return nil, err
 		}
-		balance, err := sc.updateKeyAmount("+", sum, a.ecosystem, a.recipient,
+		balance, err := sc.updateKeyAmount(purposeFeeSettlement, "+", sum, a.ecosystem, a.recipient,
 			keyWhere(a.ecosystem, a.recipient))
 		if err != nil {
 			return nil, err
@@ -97,7 +96,7 @@ func (s *FeeSettlement) Settle(dbTx *sqldb.DbTransaction, header *types.BlockHea
 			"type":              int64(GasScenesType_Settlement),
 			"created_at":        sc.Timestamp,
 		})
-		if _, _, err = sc.insert(values.Keys(), values.Values(), `1_history`, noTarget); err != nil {
+		if _, _, err = sc.engineInsert(purposeFeeSettlement, `1_history`, a.ecosystem, values.Keys(), values.Values()); err != nil {
 			return nil, err
 		}
 	}

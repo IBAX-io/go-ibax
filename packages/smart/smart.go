@@ -58,7 +58,6 @@ var (
 type SmartContract struct {
 	ChildChain bool
 	Rollback   bool
-	FullAccess bool
 	// nameEco is the ecosystem of the row whose expression EvalIf evaluates, 0 outside of it: a
 	// short name of a contract in the expression means the contract of that ecosystem
 	nameEco        int64
@@ -448,9 +447,6 @@ func (sc *SmartContract) AccessTable(table, action string) error {
 	if action != `read` && bftTables[strings.ToLower(table)] {
 		return fmt.Errorf("table %s: %w", table, errBftTable)
 	}
-	if sc.FullAccess {
-		return nil
-	}
 	_, err := sc.AccessTablePerm(table, action)
 	return err
 }
@@ -466,9 +462,6 @@ func getPermColumns(input string) (perm permColumn, err error) {
 
 // AccessColumns checks access rights to the columns
 func (sc *SmartContract) AccessColumns(table string, columns *[]string, update bool) error {
-	if sc.FullAccess {
-		return nil
-	}
 	if sc.isParamsTable(table) {
 		if !update {
 			return nil

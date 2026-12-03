@@ -57,10 +57,6 @@ func TestFeeTablesWriters(t *testing.T) {
 		_, err = DBUpdate(writer, "@1fee_grants", id, types.LoadMap(map[string]any{col: int64(0)}))
 		require.ErrorIs(t, err, errEngineColumn, "update naming "+col)
 	}
-	full := sc("@1FeeGrantProbe")
-	full.FullAccess = true
-	_, _, err = DBInsert(full, "@1fee_grants", with(grant("person-3", 504), "used", int64(0)))
-	require.ErrorIs(t, err, errEngineColumn, "full access does not write the usage")
 
 	// the contract running decides: a writer that calls another contract does not lend it the right,
 	// a contract that calls a writer does not take it away

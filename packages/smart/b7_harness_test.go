@@ -61,7 +61,7 @@ type b7Impl struct {
 var (
 	b7New = b7Impl{name: "new", selectFn: DBSelect, updateExt: DBUpdateExt, insert: DBInsert,
 		keyAmount: func(sc *SmartContract, sign string, sum decimal.Decimal, eco, id int64, where *types.Map) (decimal.Decimal, error) {
-			return sc.updateKeyAmount(sign, sum, eco, id, where)
+			return sc.updateKeyAmount(purposeFeeCharge, sign, sum, eco, id, where)
 		},
 		payTaxes: func(sc *SmartContract, pay *PaymentInfo, sum decimal.Decimal, t GasScenesType, comment string, status pbgo.TxInvokeStatusCode) error {
 			return sc.payTaxes(pay, sum, t, comment, status)
@@ -201,8 +201,9 @@ func b7m(kv ...any) *types.Map {
 // b7Scenario is a sequence of calls of one transaction
 type b7Scenario struct {
 	name string
-	// full runs the scenario with the full access of a system contract
-	full bool
+	// open runs the scenario where the permission row of the keys of ecosystem 1 lets any
+	// contract write any column: no write passes a permission row it does not evaluate
+	open bool
 	// before runs on the transaction before a view is made of it, after once it is rolled back
 	before func(tr *sqldb.DbTransaction)
 	after  func()
@@ -248,7 +249,11 @@ func b7hIDs(n int) []any {
 // its first failing call, as a contract does.
 func b7Scenarios() []b7Scenario {
 	keys := func(name string, full bool, run func(c *b7Call)) b7Scenario {
-		return b7Scenario{name: name, full: full, run: run}
+		s := b7Scenario{name: name, open: full, run: run}
+		if full {
+			s.before = b7hOpenKeys
+		}
+		return s
 	}
 	sel := func(c *b7Call, cols any, where *types.Map) {
 		c.Select("@1keys", cols, 0, nil, 0, 5, where, nil, "", false)
@@ -522,6 +527,16 @@ func b7Open(t testing.TB) *b7Env {
 	return &b7Env{t: t, conn: conn, shapes: map[string]int{}}
 }
 
+// b7hOpenKeys lets any contract insert and update the keys of ecosystem 1 and write any of their
+// columns, in a transaction that is rolled back
+func b7hOpenKeys(tr *sqldb.DbTransaction) {
+	if err := tr.ExecSql(`UPDATE "1_tables" SET permissions = '{"insert": "true", "update": "true", "new_column": "true", "read": "true"}',
+		columns = (SELECT jsonb_object_agg(k, 'true') FROM jsonb_object_keys(columns::jsonb) AS k)
+		WHERE name = 'keys' AND ecosystem = 1`); err != nil {
+		panic(err)
+	}
+}
+
 func b7hSC(tr *sqldb.DbTransaction, i int) *SmartContract {
 	return &SmartContract{
 		DbTransaction: tr,
@@ -579,7 +594,6 @@ func (e *b7Env) run(s b7Scenario, mode string, impl b7Impl) string {
 	delete(b7OldIndexes, dtx)
 	defer delete(b7OldIndexes, dtx)
 	c := &b7Call{impl: impl, sc: b7hSC(dtx, 1)}
-	c.sc.FullAccess = s.full
 	before := dtx.Stats()
 	s.run(c)
 	sqldb.StatementTrace = nil
