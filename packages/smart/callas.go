@@ -32,11 +32,20 @@ func ControllingContracts(conditions string, ecosystem int64) []string {
 	return names
 }
 
+// callAsInScope: an account of ecosystem eco runs, and is controlled by, the contracts of eco and
+// of ecosystem 1 only, as the rows of eco name no contract of a third ecosystem
+func callAsInScope(name string, eco int64) bool {
+	n, _ := converter.ParseName(name)
+	return n == eco || n == 1
+}
+
 // CallContractAs runs the contract name as the account of the ecosystem of the transaction:
 // $key_id, $account_id and the roles are the account's while the contract and the contracts it
 // calls run. Only a contract that the conditions of the account name may call it, and only for an
 // account without a key, neither deleted nor blocked: the account is controlled by these
-// contracts alone, and signs no transaction (CheckTxSign refuses it). The transaction's signer
+// contracts alone, and signs no transaction (CheckTxSign refuses it). The contract it runs, and
+// the contracts that control it, are of the ecosystem of the account or of ecosystem 1
+// (callAsInScope). The transaction's signer
 // still pays its fees. params is a JSON object of the contract's fields (ContractParams).
 func CallContractAs(sc *SmartContract, rt *script.RunTime, account, name, params string) (any, error) {
 	if sc.TxContract == nil || len(sc.TxContract.StackCont) == 0 {
@@ -51,6 +60,9 @@ func CallContractAs(sc *SmartContract, rt *script.RunTime, account, name, params
 	contract := VMGetContract(sc.VM, name, uint32(ecosystem))
 	if contract == nil {
 		return nil, fmt.Errorf(eUnknownContract, name)
+	}
+	if !callAsInScope(contract.Name, ecosystem) {
+		return nil, fmt.Errorf(eCallAsScope, contract.Name, account, ecosystem)
 	}
 	values, err := ContractParams(contract.Block.GetContractInfo().Tx, params)
 	if err != nil {
@@ -69,7 +81,7 @@ func CallContractAs(sc *SmartContract, rt *script.RunTime, account, name, params
 	}
 	var controls bool
 	for _, item := range ControllingContracts(key.Conditions, ecosystem) {
-		if item == caller {
+		if item == caller && callAsInScope(item, ecosystem) {
 			controls = true
 		}
 	}

@@ -45,6 +45,7 @@ const (
 	eCallAsAccount         = `account %s is not an account of the ecosystem that contracts control`
 	eCallAsKey             = `account %s has a key: contracts do not control it`
 	eCallAsCaller          = `the conditions of account %s do not name the calling contract`
+	eCallAsScope           = `contract %s is neither of the ecosystem of account %s (%d) nor of ecosystem 1`
 	eContractParams        = `the parameters of the contract: %v`
 	eKeyControlled         = `account %s is controlled by contracts and signs no transaction`
 	eEcoFrozen             = `ecosystem %d is frozen and runs no transaction`

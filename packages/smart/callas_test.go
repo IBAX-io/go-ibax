@@ -85,3 +85,43 @@ func TestCallContractAsCompiles(t *testing.T) {
 		}
 	}`), &script.OwnerInfo{StateID: 1}))
 }
+
+// An account of ecosystem e runs, and is controlled by, the contracts of e and of ecosystem 1
+// only: a wallet of ecosystem 2 runs no @10Foo
+func TestCallAsInScope(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		eco  int64
+		want bool
+	}{
+		{"@2Foo", 2, true},
+		{"@1Foo", 2, true},
+		{"@10Foo", 2, false},
+		{"@20Foo", 2, false},
+		{"@12Foo", 2, false},
+		{"@1Foo", 1, true},
+		{"@2Foo", 1, false},
+		{"@10Foo", 10, true},
+		{"Foo", 2, false},
+		{"", 2, false},
+	} {
+		require.Equal(t, c.want, callAsInScope(c.name, c.eco), "%s for an account of ecosystem %d", c.name, c.eco)
+	}
+}
+
+// CallContractAs refuses a contract of a third ecosystem before it reads the account
+func TestCallContractAsScope(t *testing.T) {
+	InitVM()
+	require.NoError(t, script.GetVM().Compile([]rune(`contract ScopeFoo {
+		action {
+			$result = 1
+		}
+	}`), &script.OwnerInfo{StateID: 10}))
+	sc := &SmartContract{
+		VM:         script.GetVM(),
+		TxSmart:    &types.SmartTransaction{Header: &types.Header{EcosystemID: 2}, MaxSum: "100000"},
+		TxContract: &Contract{Name: "@2Tx", Extend: map[string]any{}, StackCont: []any{"@1MultiSignConfirm"}},
+	}
+	_, err := CallContractAs(sc, nil, "0000-0000-0000-0000-1009", "@10ScopeFoo", "{}")
+	require.EqualError(t, err, "contract @10ScopeFoo is neither of the ecosystem of account 0000-0000-0000-0000-1009 (2) nor of ecosystem 1")
+}
