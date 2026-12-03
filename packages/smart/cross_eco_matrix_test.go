@@ -440,3 +440,70 @@ func TestCrossEcoMatrix(t *testing.T) {
 		t.Logf("P0M-SUM | %s | %d", k, counts[k])
 	}
 }
+
+// The writes of ecosystem 1 a contract of ecosystem 1 makes in a transaction of ecosystem 7, which
+// the rows of ecosystem 1 grant it as the seed has them (the airdrop path of the design, §5.3), are
+// written; the same writes of a contract of ecosystem 7, of the same name too, are refused.
+func TestCrossEcoAirdrop(t *testing.T) {
+	b7Open(t)
+	const newKey = int64(-9900010)
+	for _, c := range []struct {
+		name  string
+		stack []any
+		write func(sc *SmartContract) error
+		check string // a query of the count of the rows the write made, 1 when it is written
+		want  string
+	}{
+		{"insert by @1NewUser", []any{"@7Caller", "@1NewUser"}, p0mKeyInsert(newKey),
+			fmt.Sprintf(`SELECT count(*) FROM "1_keys" WHERE id = %d AND ecosystem = 1`, newKey), "written"},
+		{"insert by @1MembershipRequest", []any{"@1MembershipRequest"}, p0mKeyInsert(newKey),
+			fmt.Sprintf(`SELECT count(*) FROM "1_keys" WHERE id = %d AND ecosystem = 1`, newKey), "written"},
+		{"amount by @1TokensTransfer", []any{"@7Caller", "@1TokensTransfer"}, p0mKeyAmount,
+			fmt.Sprintf(`SELECT count(*) FROM "1_keys" WHERE id = %d AND ecosystem = 1 AND amount = 1000000000005`, b7hBase), "written"},
+		{"insert by @7NewUser", []any{"@7NewUser"}, p0mKeyInsert(newKey), "", "permission"},
+		{"insert by @7Caller", []any{"@7Caller"}, p0mKeyInsert(newKey), "", "permission"},
+		{"amount by @7TokensTransfer", []any{"@7TokensTransfer"}, p0mKeyAmount, "", "permission"},
+	} {
+		var outs []p0mOutcome
+		for pass := 1; pass <= 2; pass++ {
+			tr, err := sqldb.StartTransaction()
+			require.NoError(t, err)
+			before, err := p0mRows(tr, "keys", 1)
+			require.NoError(t, err)
+			sc := b7hSC(tr, pass)
+			sc.TxSmart = &types.SmartTransaction{Header: &types.Header{EcosystemID: p0mEco, KeyID: b7hBase}}
+			sc.TxContract = &Contract{Name: c.stack[0].(string), StackCont: c.stack}
+			out := p0mClass(c.write(sc))
+			require.Equal(t, c.want, out.class, "%s: %s", c.name, out.text)
+			if c.check != "" {
+				n, err := tr.Single(c.check).Int64()
+				require.NoError(t, err)
+				require.EqualValues(t, 1, n, c.name)
+			} else {
+				after, err := p0mRows(tr, "keys", 1)
+				require.NoError(t, err)
+				require.Equal(t, before, after, c.name)
+			}
+			require.NoError(t, tr.Rollback())
+			outs = append(outs, out)
+		}
+		require.Equal(t, outs[0], outs[1], "%s: the shape path ends as the builder path", c.name)
+		t.Logf("P0A | %-30s | %s | %s", c.name, outs[0].class, outs[0].text)
+	}
+}
+
+func p0mKeyInsert(id int64) func(sc *SmartContract) error {
+	return func(sc *SmartContract) error {
+		_, _, err := DBInsert(sc, "@1keys", p0mMap([]string{"id", "account", "pub", "ecosystem"},
+			[]any{id, "P0M-0000-0000-0000-0010", []byte{1}, int64(1)}))
+		return err
+	}
+}
+
+func p0mKeyAmount(sc *SmartContract) error {
+	where := types.NewMap()
+	where.Set("ecosystem", int64(1))
+	where.Set("id", b7hBase)
+	_, err := DBUpdateExt(sc, "@1keys", where, p0mMap([]string{"+amount"}, []any{"5"}))
+	return err
+}
