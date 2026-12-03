@@ -9,11 +9,14 @@ import (
 	"testing"
 
 	"github.com/shopspring/decimal"
+	log "github.com/sirupsen/logrus"
+	logtest "github.com/sirupsen/logrus/hooks/test"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
 	"github.com/IBAX-io/go-ibax/packages/common/crypto"
 	"github.com/IBAX-io/go-ibax/packages/conf/syspar"
+	"github.com/IBAX-io/go-ibax/packages/consts"
 	"github.com/IBAX-io/go-ibax/packages/converter"
 	"github.com/IBAX-io/go-ibax/packages/script"
 	"github.com/IBAX-io/go-ibax/packages/storage/sqldb"
@@ -344,5 +347,37 @@ func TestFeeGrantVmCostRate(t *testing.T) {
 		require.Equal(t, want.String(), vm.Fees().String(), "vmCost of ecosystem %d at the native rate", leg.TokenEco)
 		paid := decimal.NewFromInt(1e15).Sub(feeAmount(t, tx, leg.TokenEco, feeWallet))
 		require.Equal(t, leg.GetPayMoney().String(), paid.String(), "the wallet pays the fees of the leg in %d", leg.TokenEco)
+	}
+}
+
+// TestFeeWalletInvalidLog (B6 E-8): a row of the ecosystem wallet that is keyed, or without a key
+// and without conditions, is a warning of type EcosystemWalletInvalid with the fields ecosystem,
+// wallet and reason, and the signer pays
+func TestFeeWalletInvalidLog(t *testing.T) {
+	tx, dbTx := feeDB(t, "", 1e15)
+	feeGrant(t, tx, 1e15, 0)
+	hook := logtest.NewGlobal()
+	defer hook.Reset()
+	for _, c := range []struct{ sql, reason string }{
+		{`UPDATE "1_keys" SET pub = '\x09' WHERE id = ? AND ecosystem = 1`, "keyed"},
+		{`UPDATE "1_keys" SET pub = '', conditions = '' WHERE id = ? AND ecosystem = 1`, "conditions empty"},
+	} {
+		require.NoError(t, tx.Exec(c.sql, feeWallet).Error)
+		hook.Reset()
+		sc := feeRun(dbTx)
+		p, err := sc.ResolveFeePayer(scFeeReader{sc}, sc.blockTime())
+		require.NoError(t, err)
+		require.Nil(t, p.Grant, c.reason)
+		var found bool
+		for _, e := range hook.AllEntries() {
+			if e.Data["type"] == consts.EcosystemWalletInvalid {
+				found = true
+				require.Equal(t, log.WarnLevel, e.Level)
+				require.Equal(t, c.reason, e.Data["reason"])
+				require.Equal(t, feeWallet, e.Data["wallet"])
+				require.Equal(t, sc.TxSmart.EcosystemID, e.Data["ecosystem"])
+			}
+		}
+		require.True(t, found, c.reason)
 	}
 }

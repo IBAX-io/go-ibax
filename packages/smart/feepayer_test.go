@@ -31,8 +31,13 @@ func newFakeFeeReader() *fakeFeeReader {
 		cats: map[int64]int64{}, ecos: map[int64]*sqldb.Ecosystem{}, keyed: map[int64]bool{}}
 }
 
-// ControlledAccount: every account is without a key under conditions but those keyed
-func (r *fakeFeeReader) ControlledAccount(id int64) (bool, error) { return !r.keyed[id], r.err }
+// WalletRow: every account is without a key under conditions but those keyed
+func (r *fakeFeeReader) WalletRow(id int64) (WalletRow, error) {
+	if r.keyed[id] {
+		return WalletRowKeyed, r.err
+	}
+	return WalletRowControlled, r.err
+}
 
 func (r *fakeFeeReader) EcosystemWallet(eco int64) (int64, error) { return r.wallets[eco], r.err }
 func (r *fakeFeeReader) FeeGrant(wallet, account int64) (*sqldb.FeeGrant, error) {

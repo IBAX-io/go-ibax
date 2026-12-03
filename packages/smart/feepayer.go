@@ -11,6 +11,7 @@ import (
 	"sort"
 
 	"github.com/shopspring/decimal"
+	log "github.com/sirupsen/logrus"
 
 	"github.com/IBAX-io/go-ibax/packages/conf/syspar"
 	"github.com/IBAX-io/go-ibax/packages/consts"
@@ -33,9 +34,51 @@ type FeeReader interface {
 	FeeCategory(contract int64) (int64, bool, error)
 	// Ecosystem is the row of the ecosystem
 	Ecosystem(eco int64) (*sqldb.Ecosystem, error)
-	// ControlledAccount is whether the account has a row of 1_keys in ecosystem 1 without a key
-	// and with conditions: the form of an ecosystem wallet (B6 design 6.1)
-	ControlledAccount(id int64) (bool, error)
+	// WalletRow is what the row of 1_keys of the account in ecosystem 1 is: an ecosystem wallet is
+	// an account without a key under conditions (B6 design 6.1)
+	WalletRow(id int64) (WalletRow, error)
+}
+
+// WalletRow is what the row of 1_keys of an ecosystem wallet in ecosystem 1 is (B6 design 6.2, E-8)
+type WalletRow int
+
+const (
+	// WalletRowControlled is a row without a key under conditions: the form of a wallet
+	WalletRowControlled WalletRow = iota
+	// WalletRowMissing is no row
+	WalletRowMissing
+	// WalletRowKeyed is a row with a key
+	WalletRowKeyed
+	// WalletRowNoConditions is a row without a key and without conditions
+	WalletRowNoConditions
+)
+
+// ClassifyWalletRow is what a row of 1_keys is, from whether it exists, its key and whether it
+// has conditions; a keyed row is keyed whatever its conditions
+func ClassifyWalletRow(found bool, pub []byte, conditions bool) WalletRow {
+	switch {
+	case !found:
+		return WalletRowMissing
+	case len(pub) != 0:
+		return WalletRowKeyed
+	case !conditions:
+		return WalletRowNoConditions
+	}
+	return WalletRowControlled
+}
+
+func (w WalletRow) String() string {
+	switch w {
+	case WalletRowControlled:
+		return "controlled"
+	case WalletRowMissing:
+		return "missing"
+	case WalletRowKeyed:
+		return "keyed"
+	case WalletRowNoConditions:
+		return "conditions empty"
+	}
+	return fmt.Sprintf("WalletRow(%d)", int(w))
 }
 
 // FeePayer is who pays the fee of a contract transaction (B6 design 5.1): the wallet of a grant
@@ -94,13 +137,16 @@ func (sc *SmartContract) ResolveFeePayer(r FeeReader, at int64) (FeePayer, error
 			return signer, err
 		}
 		// a row of the wallet that is not of an account without a key under its conditions makes no
-		// keyed account the wallet (B6 design 6.2)
+		// keyed account the wallet (B6 design 6.2); it is never silent: each one is a warning of
+		// type EcosystemWalletInvalid (E-8)
 		if wallet != 0 {
-			controlled, err := r.ControlledAccount(wallet)
+			row, err := r.WalletRow(wallet)
 			if err != nil {
 				return signer, err
 			}
-			if !controlled {
+			if row != WalletRowControlled {
+				sc.GetLogger().WithFields(log.Fields{"type": consts.EcosystemWalletInvalid, "ecosystem": sc.TxSmart.EcosystemID,
+					"wallet": wallet, "reason": row.String()}).Warn("the row of the ecosystem wallet is not of an account without a key under conditions, the signer pays")
 				wallet = 0
 			}
 		}
@@ -280,10 +326,10 @@ func (r scFeeReader) FeeCategory(contract int64) (int64, bool, error) {
 	return sqldb.GetFeeCategory(r.sc.DbTransaction, contract)
 }
 
-func (r scFeeReader) ControlledAccount(id int64) (bool, error) {
+func (r scFeeReader) WalletRow(id int64) (WalletRow, error) {
 	key := &sqldb.Key{}
 	found, err := r.sc.keys.Get(r.sc.DbTransaction, key.SetTablePrefix(consts.DefaultTokenEcosystem), id)
-	return found && len(key.PublicKey) == 0 && len(key.Conditions) > 0, err
+	return ClassifyWalletRow(found, key.PublicKey, len(key.Conditions) > 0), err
 }
 
 func (r scFeeReader) Ecosystem(eco int64) (*sqldb.Ecosystem, error) {

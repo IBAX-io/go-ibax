@@ -42,7 +42,7 @@ func (l *fakeLedger) EcosystemWallet(eco int64) (int64, error) {
 	return l.wallets[eco], l.err
 }
 
-func (l *fakeLedger) ControlledAccount(id int64) (bool, error) { return controlledAccount(l, id) }
+func (l *fakeLedger) WalletRow(id int64) (smart.WalletRow, error) { return walletRow(l, id) }
 
 // ecosystemWallet makes the account the wallet of the ecosystem, an account without a key under
 // conditions

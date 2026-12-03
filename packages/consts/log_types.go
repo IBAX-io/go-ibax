@@ -71,3 +71,9 @@ const (
 // EcosystemWalletSkip marks the warning of an occupied id the engine skipped for the wallet of an
 // ecosystem: none is expected, so each one is an alert (B6 design 6.2, D3-2)
 const EcosystemWalletSkip = "EcosystemWalletSkip"
+
+// EcosystemWalletInvalid marks the warning of a row of an ecosystem wallet in 1_keys that is not of
+// an account without a key under conditions, with the fixed fields ecosystem, wallet and reason
+// (missing, keyed, conditions empty): fee resolution then takes no wallet and the signer pays.
+// None is expected, so each one is an alert of high severity (B6 design 6.2, E-8)
+const EcosystemWalletInvalid = "EcosystemWalletInvalid"
