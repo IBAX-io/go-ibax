@@ -40,6 +40,7 @@ var (
 	errUnexpComma         = errors.New(`unexpected lexeme; expecting comma`)
 	errUnexpValue         = errors.New(`unexpected lexeme; expecting string, int value or variable`)
 	errCondWrite          = errors.New(`'conditions' cannot call contracts or functions which can modify the blockchain database`)
+	errEvalWrite          = errors.New(`an expression cannot call contracts or functions which can modify the blockchain database`)
 	errMultiIndex         = errors.New(`multi-index is not supported`)
 	errSelfAssignment     = errors.New(`self assignment`)
 	errEndExp             = errors.New(`unexpected end of the expression`)

@@ -132,6 +132,12 @@ type Stacker interface {
 	PopStack(fn string)
 }
 
+// WriteGuard is the run of a transaction: CheckWrite refuses fn, a function that writes the
+// database, while the run evaluates an expression, whichever runtime of the run calls it
+type WriteGuard interface {
+	CheckWrite(fn string) error
+}
+
 // NewVM creates a new virtual machine
 func NewVM() *VM {
 	vm := &VM{

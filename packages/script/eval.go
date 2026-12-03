@@ -50,6 +50,10 @@ func (vm *VM) compileCondition(input string, state uint32) (*CodeBlock, error) {
 	if err != nil {
 		return nil, err
 	}
+	// an expression is a permission, a condition or a parameter: what it evaluates writes nothing
+	if block.Children[0].GetFuncInfo().CanWrite {
+		return nil, errEvalWrite
+	}
 	crc := evalChecksum(input, state)
 	evalsMutex.Lock()
 	evals[crc] = &evalCode{State: state, Source: input, Code: block}

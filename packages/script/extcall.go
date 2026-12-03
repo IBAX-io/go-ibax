@@ -102,6 +102,13 @@ func (rt *RunTime) callExtend(finfo *ExtFuncInfo, in, count, size int) (err erro
 		ok    bool
 		limit = 0
 	)
+	if finfo.CanWrite {
+		if guard, ok := rt.extend[Extend_sc].(WriteGuard); ok {
+			if err := guard.CheckWrite(finfo.Name); err != nil {
+				return err
+			}
+		}
+	}
 	if stack, ok = rt.extend[Extend_sc].(Stacker); ok {
 		if err := stack.AppendStack(finfo.Name); err != nil {
 			return err

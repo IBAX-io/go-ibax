@@ -860,7 +860,7 @@ func dbfindTag(par parFunc) string {
 			}
 			result[i] = reflect.ValueOf(row).Interface()
 		}
-		fltResult, err := sc.VM.EvalIf(perm[`filter`], uint32(sc.TxSmart.EcosystemID),
+		fltResult, err := sc.EvalReadOnly(perm[`filter`], uint32(sc.TxSmart.EcosystemID),
 			map[string]any{
 				`data`:         result,
 				`ecosystem_id`: sc.TxSmart.EcosystemID,

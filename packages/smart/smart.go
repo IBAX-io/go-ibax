@@ -60,7 +60,10 @@ type SmartContract struct {
 	Rollback   bool
 	// nameEco is the ecosystem of the row whose expression EvalIf evaluates, 0 outside of it: a
 	// short name of a contract in the expression means the contract of that ecosystem
-	nameEco        int64
+	nameEco int64
+	// evalDepth counts the expressions being evaluated: no function that writes the database
+	// runs in one, nor in a contract one calls
+	evalDepth      int
 	SysUpdate      bool
 	VM             *script.VM
 	TxSmart        *types.SmartTransaction
@@ -649,7 +652,23 @@ func (sc *SmartContract) EvalIf(conditions string, eco int64) (bool, error) {
 	sc.nameEco = eco
 	defer func() { sc.nameEco = prev }()
 	defer sc.asEcosystem(eco)()
-	return sc.VM.EvalIf(conditions, uint32(eco), sc.getExtend())
+	return sc.EvalReadOnly(conditions, uint32(eco), sc.getExtend())
+}
+
+// EvalReadOnly runs the expression with the VM; no function that writes the database runs until
+// it returns
+func (sc *SmartContract) EvalReadOnly(conditions string, eco uint32, vars map[string]any) (bool, error) {
+	sc.evalDepth++
+	defer func() { sc.evalDepth-- }()
+	return sc.VM.EvalIf(conditions, eco, vars)
+}
+
+// CheckWrite refuses fn, a function that writes the database, during the evaluation of an expression
+func (sc *SmartContract) CheckWrite(fn string) error {
+	if sc.evalDepth > 0 {
+		return fmt.Errorf("%s: an expression of a permission, a condition or a parameter writes nothing", fn)
+	}
+	return nil
 }
 
 // asEcosystem makes eco the ecosystem of the transaction until the function it returns is called: the
