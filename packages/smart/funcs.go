@@ -1376,13 +1376,11 @@ func TableConditions(sc *SmartContract, name, columns, permissions string) (err 
 		}
 	}
 
+	// Changing the permissions of a table takes the changing_tables right of the ecosystem. The
+	// update permission of the table is the right to update its rows, not its permissions: a table
+	// any signer updates would give any signer its permissions.
 	if isEdit {
-		if err = sc.AccessTable(name, `update`); err != nil {
-			if err = sc.AccessRights(`changing_tables`, false); err != nil {
-				return err
-			}
-		}
-		return nil
+		return sc.AccessRights(`changing_tables`, false)
 	}
 	if err := columnConditions(sc, columns); err != nil {
 		return err
