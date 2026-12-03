@@ -142,7 +142,7 @@ type (
 		NetworkID             int64
 		MaxPageGenerationTime int64 // in milliseconds
 		// TimeSource is the NTP server, host:port, a validator of a chain of the BFT consensus
-		// checks its clock against
+		// checks its clock against; empty checks nothing
 		TimeSource string
 	}
 	// GlobalConfig is storing all startup config as global struct

@@ -47,8 +47,6 @@ const (
 	bftOverdueCheck = time.Minute
 	// bftClockEvery is how often the driver measures its clock against the time source
 	bftClockEvery = 10 * time.Minute
-	// bftTimeSource is the time source of a node that sets none
-	bftTimeSource = "pool.ntp.org:123"
 )
 
 // bftSeen is the last valid precommit of a validator that reached the node
@@ -332,17 +330,15 @@ func (d *bftDriver) logOverdue(now time.Time, reviews []sqldb.BftReview) {
 
 // checkClock measures, each bftClockEvery and out of run, the drift of the clock of the node
 // from its time source, LocalConf.TimeSource, and logs a drift above half of
-// bft_max_clock_drift_ms (design 4.4)
+// bft_max_clock_drift_ms (design 4.4). A node without a time source measures nothing and sends
+// nothing out: its clock is the clock of its host, which the host keeps in time.
 func (d *bftDriver) checkClock(now time.Time) {
 	w := &d.watch
-	if now.Sub(w.clockChecked) < bftClockEvery || !w.clockBusy.CompareAndSwap(false, true) {
+	source := conf.Config.LocalConf.TimeSource
+	if source == "" || now.Sub(w.clockChecked) < bftClockEvery || !w.clockBusy.CompareAndSwap(false, true) {
 		return
 	}
 	w.clockChecked = now
-	source := conf.Config.LocalConf.TimeSource
-	if source == "" {
-		source = bftTimeSource
-	}
 	go func() {
 		defer w.clockBusy.Store(false)
 		drift, err := d.clockDrift(source)
