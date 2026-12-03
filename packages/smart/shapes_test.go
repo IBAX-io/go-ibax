@@ -225,7 +225,7 @@ func runWriteSample(s writeSample) writeResult {
 	chk := sqldb.KeyTableChecker{}
 	var w qb.WriteWalk
 	wValues, wWhere := append([]any(nil), s.values...), cloneMap(s.where)
-	r.keyed = w.Walk(chk, s.table, append([]string(nil), s.fields...), wValues, wWhere, s.eco, s.exists) &&
+	r.keyed = w.Walk(chk, s.table, append([]string(nil), s.fields...), wValues, wWhere, s.eco, noTarget, s.exists) &&
 		!(w.IsKeyTable && interfaceTables[w.KeyName]) && (!s.exists || w.WalkWhere(wWhere))
 	if r.keyed {
 		r.key = string(w.Key)

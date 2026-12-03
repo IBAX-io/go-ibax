@@ -365,7 +365,14 @@ func CompileContract(sc *SmartContract, code string, state, id, token int64) (an
 }
 
 // ContractAccess checks whether the name of the executable contract matches one of the names listed in the parameters.
+// A short name means the contract of the ecosystem of the row whose expression is evaluated, of
+// the transaction outside of one.
 func ContractAccess(sc *SmartContract, names ...any) bool {
+	return contractAccessIn(sc, sc.nameEcosystem(), names...)
+}
+
+// contractAccessIn is ContractAccess, whose short names mean the contracts of the ecosystem eco
+func contractAccessIn(sc *SmartContract, eco int64, names ...any) bool {
 	if conf.Config.FuncBench {
 		return true
 	}
@@ -375,7 +382,7 @@ func ContractAccess(sc *SmartContract, names ...any) bool {
 		case string:
 			if len(name) > 0 {
 				if name[0] != '@' {
-					name = fmt.Sprintf(`@%d`, sc.TxSmart.EcosystemID) + name
+					name = fmt.Sprintf(`@%d`, eco) + name
 				}
 				for i := len(sc.TxContract.StackCont) - 1; i >= 0; i-- {
 					contName := sc.TxContract.StackCont[i].(string)
@@ -430,13 +437,16 @@ func RoleAccess(sc *SmartContract, ids ...any) (bool, error) {
 	return false, nil
 }
 
-// ContractConditions calls the 'conditions' function for each of the contracts specified in the parameters
+// ContractConditions calls the 'conditions' function for each of the contracts specified in the
+// parameters. A short name means the contract of the ecosystem of the row whose expression is
+// evaluated, of the transaction outside of one.
 func ContractConditions(sc *SmartContract, names ...any) (bool, error) {
+	eco := uint32(sc.nameEcosystem())
 	for _, iname := range names {
 		name := iname.(string)
 		if len(name) > 0 {
-			contractName := script.StateName(uint32(sc.TxSmart.EcosystemID), name)
-			getContract := VMGetContract(sc.VM, name, uint32(sc.TxSmart.EcosystemID))
+			contractName := script.StateName(eco, name)
+			getContract := VMGetContract(sc.VM, name, eco)
 			if getContract == nil {
 				contractName = script.StateName(0, name)
 				getContract = VMGetContract(sc.VM, name, 0)
@@ -723,7 +733,7 @@ func CreateView(sc *SmartContract, vname, columns, where string, applicationID i
 	prefix, name := PrefixName(viewName)
 	_, _, err = sc.insert([]string{`name`, `columns`, `wheres`, `app_id`,
 		`ecosystem`}, []any{name, string(colout), string(whsout),
-		applicationID, prefix}, `1_views`)
+		applicationID, prefix}, `1_views`, noTarget)
 	if err != nil {
 		return logErrorDB(err, "insert table info")
 	}
@@ -952,7 +962,7 @@ func CreateTable(sc *SmartContract, name, columns, permissions string, applicati
 
 	_, _, err = sc.insert([]string{`name`, `columns`, `permissions`, `conditions`, `app_id`,
 		`ecosystem`}, []any{name, string(colout), string(permout),
-		`ContractAccess("@1EditTable")`, applicationID, prefix}, `1_tables`)
+		`ContractAccess("@1EditTable")`, applicationID, prefix}, `1_tables`, noTarget)
 	if err != nil {
 		return logErrorDB(err, "insert table info")
 	}
@@ -997,9 +1007,6 @@ func DBInsert(sc *SmartContract, tblname string, values *types.Map) (qcost int64
 	if tblname == platformParametersTable {
 		return 0, 0, fmt.Errorf("platform parameters access denied")
 	}
-	if err = sc.AccessTable(tblname, "insert"); err != nil {
-		return
-	}
 	var ind int
 	var lastID string
 	if ind, err = sc.DbTransaction.NumIndexes(tblname); err != nil {
@@ -1010,16 +1017,23 @@ func DBInsert(sc *SmartContract, tblname string, values *types.Map) (qcost int64
 	if err != nil {
 		return
 	}
+	if reflect.TypeOf(val[0]) == reflect.TypeOf([]any{}) {
+		val = val[0].([]any)
+	}
+	target, err := sc.writeTarget(tblname, params, val, nil)
+	if err != nil {
+		return
+	}
+	if err = sc.AccessTable(target.PermTable(), "insert"); err != nil {
+		return
+	}
 	if err = sc.checkBadBlockReport(tblname, params, val); err != nil {
 		return
 	}
 	if err = checkEngineColumns(tblname, params); err != nil {
 		return
 	}
-	if reflect.TypeOf(val[0]) == reflect.TypeOf([]any{}) {
-		val = val[0].([]any)
-	}
-	qcost, lastID, err = sc.insert(params, val, tblname)
+	qcost, lastID, err = sc.insert(params, val, tblname, target.Ecosystem)
 	if ind > 0 {
 		qcost *= int64(ind)
 	}
@@ -1057,21 +1071,44 @@ func DBUpdateExt(sc *SmartContract, tblname string, where *types.Map,
 	if tblname == platformParametersTable {
 		return 0, fmt.Errorf("platform parameters access denied")
 	}
-	if err = sc.AccessTable(tblname, "update"); err != nil {
-		return
-	}
 	columns, val, err := mapToParams(values)
 	if err != nil {
+		return
+	}
+	target, err := sc.writeTarget(tblname, columns, val, where)
+	if err != nil {
+		return
+	}
+	if err = sc.AccessTable(target.PermTable(), "update"); err != nil {
 		return
 	}
 	if err = checkEngineColumns(tblname, columns); err != nil {
 		return
 	}
-	if err = sc.AccessColumns(tblname, &columns, true); err != nil {
+	if err = sc.AccessColumns(target.PermTable(), &columns, true); err != nil {
 		return
 	}
-	qcost, _, err = sc.updateWhere(columns, val, tblname, where)
+	qcost, _, err = sc.updateWhere(columns, val, tblname, where, target.Ecosystem)
 	return
+}
+
+// writeTarget is the target of a write a contract asks for, of the table as the engine names it,
+// and the where map of an update or a delete (W1 of the cross-ecosystem rule). The permission
+// row of the target is evaluated (PermTable), and the write is refused when it reaches the rows of
+// another ecosystem than Ecosystem, 0 for a table that is not shared.
+func (sc *SmartContract) writeTarget(table string, fields []string, values []any, where *types.Map) (qb.Target, error) {
+	lower := make([]string, len(fields))
+	for i, field := range fields {
+		lower[i] = strings.ToLower(field)
+	}
+	t, err := qb.WriteTarget(sqldb.KeyTableChecker{}, table, lower, values, where, sc.TxSmart.EcosystemID)
+	if err != nil {
+		return t, logErrorShort(err, consts.AccessDenied)
+	}
+	if !t.Shared {
+		t.Ecosystem = noTarget
+	}
+	return t, nil
 }
 
 // DBUpdate updates the item with the specified id in the table
@@ -1103,10 +1140,15 @@ func AppParam(sc *SmartContract, app int64, name string, ecosystem int64) (strin
 
 // Eval evaluates the condition
 func Eval(sc *SmartContract, condition string) error {
+	return evalIn(sc, condition, sc.nameEcosystem())
+}
+
+// evalIn is Eval of a condition of a row of the ecosystem eco
+func evalIn(sc *SmartContract, condition string, eco int64) error {
 	if len(condition) == 0 {
 		return logErrorShort(errEmptyCond, consts.EmptyObject)
 	}
-	ret, err := sc.EvalIf(condition)
+	ret, err := sc.EvalIf(condition, eco)
 	if err != nil {
 		return logError(err, consts.EvalError, "eval condition")
 	}
@@ -1121,7 +1163,7 @@ func CheckCondition(sc *SmartContract, condition string) (bool, error) {
 	if len(condition) == 0 {
 		return false, nil
 	}
-	ret, err := sc.EvalIf(condition)
+	ret, err := sc.EvalIf(condition, sc.nameEcosystem())
 	if err != nil {
 		return false, logError(err, consts.EvalError, "eval condition")
 	}
@@ -1430,10 +1472,11 @@ func AllowChangeCondition(sc *SmartContract, tblname string) error {
 	return nil
 }
 
-// RowConditions checks conditions for table row by id
+// RowConditions checks conditions for table row by id. The conditions are evaluated in the
+// ecosystem of the row: the column ecosystem of a row of a shared table, the prefix of the table
+// otherwise.
 func RowConditions(sc *SmartContract, tblname string, id int64, conditionOnly bool) error {
-	condition, err := sc.DbTransaction.GetRowConditionsByTableNameAndID(
-		qb.GetTableName(sc.TxSmart.EcosystemID, tblname), id)
+	condition, eco, err := rowConditions(sc, qb.GetTableName(sc.TxSmart.EcosystemID, tblname), id)
 	if err != nil {
 		return logErrorDB(err, "executing row condition query")
 	}
@@ -1449,7 +1492,7 @@ func RowConditions(sc *SmartContract, tblname string, id int64, conditionOnly bo
 		}
 	}
 
-	if err := Eval(sc, condition); err != nil {
+	if err := evalIn(sc, condition, eco); err != nil {
 		if err == errAccessDenied && conditionOnly {
 			return AllowChangeCondition(sc, tblname)
 		}
@@ -1458,6 +1501,20 @@ func RowConditions(sc *SmartContract, tblname string, id int64, conditionOnly bo
 	}
 
 	return nil
+}
+
+// rowConditions are the conditions of the row with the id of the table and the ecosystem of the row
+func rowConditions(sc *SmartContract, table string, id int64) (string, int64, error) {
+	prefix, name := PrefixName(table)
+	if !(sqldb.KeyTableChecker{}).IsKeyTable(name) {
+		condition, err := sc.DbTransaction.GetRowConditionsByTableNameAndID(table, id)
+		return condition, converter.StrToInt64(prefix), err
+	}
+	row, err := sc.DbTransaction.GetOneRow(`SELECT conditions, ecosystem FROM "`+table+`" WHERE id = ? LIMIT 1`, id).String()
+	if err != nil {
+		return ``, 0, err
+	}
+	return row[`conditions`], converter.StrToInt64(row[`ecosystem`]), nil
 }
 
 func checkColumnName(name string) error {

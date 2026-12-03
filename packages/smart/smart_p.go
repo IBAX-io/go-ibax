@@ -114,7 +114,8 @@ func updatePlatformParam(sc *SmartContract, name, value, conditions string, chec
 	}
 	cond := par.Conditions
 	if len(cond) > 0 && checkConditions {
-		ret, err := sc.EvalIf(cond)
+		// the platform parameters are rows of ecosystem 1
+		ret, err := sc.EvalIf(cond, 1)
 		if err != nil {
 			return 0, logError(err, consts.EvalError, "evaluating conditions")
 		}
@@ -951,7 +952,7 @@ func TransferSelf(sc *SmartContract, value string, source string, target string)
 			"type":              int64(GasScenesType_TransferSelf),
 			"created_at":        sc.Timestamp,
 		})
-		_, _, err = sc.insert(values.Keys(), values.Values(), `1_history`)
+		_, _, err = sc.insert(values.Keys(), values.Values(), `1_history`, noTarget)
 		if err != nil {
 			return false, err
 		}
@@ -992,7 +993,7 @@ func TransferSelf(sc *SmartContract, value string, source string, target string)
 			"type":              int64(GasScenesType_TransferSelf),
 			"created_at":        sc.Timestamp,
 		})
-		_, _, err = sc.insert(values.Keys(), values.Values(), `1_history`)
+		_, _, err = sc.insert(values.Keys(), values.Values(), `1_history`, noTarget)
 		if err != nil {
 			return false, err
 		}

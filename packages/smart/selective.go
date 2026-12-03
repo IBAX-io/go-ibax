@@ -41,14 +41,14 @@ func (sc *SmartContract) boundHash(query string, args []any) []byte {
 }
 
 func (sc *SmartContract) selectiveLoggingAndUpd(fields []string, ivalues []any,
-	table string, inWhere *types.Map, generalRollback bool, exists bool) (int64, string, error) {
-	cost, tableID, _, err := sc.writeRows(fields, ivalues, table, inWhere, generalRollback, exists)
+	table string, inWhere *types.Map, generalRollback bool, exists bool, target int64) (int64, string, error) {
+	cost, tableID, _, err := sc.writeRows(fields, ivalues, table, inWhere, generalRollback, exists, target)
 	return cost, tableID, err
 }
 
 // deleteRow deletes the row with the id from the table. The row, all its columns, is kept in a
 // rollback of the system, which inserts it again.
-func (sc *SmartContract) deleteRow(table string, id int64, generalRollback bool) (int64, error) {
+func (sc *SmartContract) deleteRow(table string, id int64, generalRollback bool, target int64) (int64, error) {
 	logger := sc.GetLogger()
 	if generalRollback && sc.BlockHeader == nil {
 		logger.WithFields(log.Fields{"type": consts.EmptyObject}).Error("Block is undefined")
@@ -60,6 +60,7 @@ func (sc *SmartContract) deleteRow(table string, id int64, generalRollback bool)
 		Where:        types.LoadMap(map[string]any{"id": id}),
 		TxEcoID:      sc.TxSmart.EcosystemID,
 		KeyTableChkr: sqldb.KeyTableChecker{},
+		Target:       target,
 	}
 	whereExpr, whereArgs, err := sqlBuilder.GetSQLWhereExpr()
 	if err != nil {
@@ -94,20 +95,26 @@ func (sc *SmartContract) deleteRow(table string, id int64, generalRollback bool)
 	return selectCost + deleteCost, nil
 }
 
+// noTarget is the target of an engine write, which no permission row checks
+const noTarget = 0
+
+// insert inserts a row. target is the ecosystem whose permission row was evaluated for a shared
+// table: the write is refused when it reaches another ecosystem.
 func (sc *SmartContract) insert(fields []string, ivalues []any,
-	table string) (int64, string, error) {
-	return sc.selectiveLoggingAndUpd(fields, ivalues, table, nil, !sc.ChildChain && sc.Rollback, false)
+	table string, target int64) (int64, string, error) {
+	return sc.selectiveLoggingAndUpd(fields, ivalues, table, nil, !sc.ChildChain && sc.Rollback, false, target)
 }
 
+// updateWhere updates the rows of the where map, of the target ecosystem as insert checks it
 func (sc *SmartContract) updateWhere(fields []string, values []any,
-	table string, where *types.Map) (int64, string, error) {
-	return sc.selectiveLoggingAndUpd(fields, values, table, where, !sc.ChildChain && sc.Rollback, true)
+	table string, where *types.Map, target int64) (int64, string, error) {
+	return sc.selectiveLoggingAndUpd(fields, values, table, where, !sc.ChildChain && sc.Rollback, true, target)
 }
 
 func (sc *SmartContract) update(fields []string, values []any,
 	table string, whereField string, whereValue any) (int64, string, error) {
 	return sc.updateWhere(fields, values, table, types.LoadMap(map[string]any{
-		whereField: fmt.Sprint(whereValue)}))
+		whereField: fmt.Sprint(whereValue)}), noTarget)
 }
 
 // setsID tells whether an update of the fields may change the id of a row: a field names a column,

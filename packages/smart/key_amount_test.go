@@ -143,7 +143,7 @@ func TestUpdateKeyAmount(t *testing.T) {
 	} {
 		sum := decimal.RequireFromString(c.sum)
 		want := run(func(sc *SmartContract) (decimal.Decimal, error) {
-			if _, _, err := sc.updateWhere([]string{c.sign + "amount"}, []any{sum}, "1_keys", where()); err != nil {
+			if _, _, err := sc.updateWhere([]string{c.sign + "amount"}, []any{sum}, "1_keys", where(), noTarget); err != nil {
 				return decimal.Zero, err
 			}
 			return fresh(sc)
@@ -159,7 +159,7 @@ func TestUpdateKeyAmount(t *testing.T) {
 		sum := decimal.RequireFromString(s)
 		want := run(func(sc *SmartContract) (decimal.Decimal, error) {
 			// payTaxes as it read the balance after the debit
-			if _, _, err := sc.updateWhere([]string{`-amount`}, []any{sum}, "1_keys", where()); err != nil {
+			if _, _, err := sc.updateWhere([]string{`-amount`}, []any{sum}, "1_keys", where(), noTarget); err != nil {
 				return decimal.Zero, err
 			}
 			balance, err := fresh(sc)
@@ -179,7 +179,7 @@ func TestUpdateKeyAmount(t *testing.T) {
 				"type":           int64(GasScenesType_Taxes),
 				"created_at":     sc.Timestamp,
 			})
-			_, _, err = sc.insert(values.Keys(), values.Values(), `1_history`)
+			_, _, err = sc.insert(values.Keys(), values.Values(), `1_history`, noTarget)
 			return balance, err
 		})
 		got := run(func(sc *SmartContract) (decimal.Decimal, error) {

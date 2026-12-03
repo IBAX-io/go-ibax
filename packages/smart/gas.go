@@ -246,7 +246,7 @@ func (sc *SmartContract) accountBalanceSingle(eco, id int64) (decimal.Decimal, e
 // or plus the sum when both are integers: PostgreSQL and the state of the block take them so, and
 // the read would give it. Otherwise the balance is read.
 func (sc *SmartContract) updateKeyAmount(sign string, sum decimal.Decimal, eco, id int64, where *types.Map) (decimal.Decimal, error) {
-	_, _, prev, err := sc.writeRows([]string{sign + "amount"}, []any{sum}, "1_keys", where, !sc.ChildChain && sc.Rollback, true)
+	_, _, prev, err := sc.writeRows([]string{sign + "amount"}, []any{sum}, "1_keys", where, !sc.ChildChain && sc.Rollback, true, noTarget)
 	if err != nil {
 		return decimal.Zero, err
 	}
@@ -290,7 +290,7 @@ func (sc *SmartContract) payTaxes(pay *PaymentInfo, sum decimal.Decimal, t GasSc
 		return err
 	}
 	fields, values := sc.historyRow(pay, toID, fromIDBalance, sum, t, comment, status)
-	_, _, err = sc.insert(fields, values, `1_history`)
+	_, _, err = sc.insert(fields, values, `1_history`, noTarget)
 	return err
 }
 

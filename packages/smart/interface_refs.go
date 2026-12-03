@@ -111,14 +111,18 @@ func DBDelete(sc *SmartContract, tblname string, id int64) (qcost int64, err err
 	if tblname == platformParametersTable {
 		return 0, fmt.Errorf("platform parameters access denied")
 	}
-	perm, err := sc.AccessTablePerm(tblname, "delete")
+	target, err := sc.writeTarget(tblname, nil, nil, types.LoadMap(map[string]any{"id": id}))
+	if err != nil {
+		return 0, err
+	}
+	perm, err := sc.AccessTablePerm(target.PermTable(), "delete")
 	if err != nil {
 		return 0, err
 	}
 	if len(perm["delete"]) == 0 {
 		return 0, fmt.Errorf("table %s: %w", tblname, errDeleteUndeclared)
 	}
-	return sc.deleteRow(tblname, id, !sc.ChildChain && sc.Rollback)
+	return sc.deleteRow(tblname, id, !sc.ChildChain && sc.Rollback, target.Ecosystem)
 }
 
 // SysRollbackDeleteRow inserts again the row a transaction deleted

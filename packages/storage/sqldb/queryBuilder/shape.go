@@ -329,9 +329,10 @@ func (w *WriteWalk) NumFields() int {
 // the fields, which are in lower case, and the values, and the strings of the values. It tells
 // false for a statement the walk does not make: one of more than MaxShapeFields fields, of a field
 // the builder does not write, of a value it does not convert, an update without condition or an
-// insert with one. The where map of an update is walked by WalkWhere.
+// insert with one, or a write WriteTarget refuses or whose target ecosystem is not target (when
+// target is not 0), which the builder refuses. The where map of an update is walked by WalkWhere.
 func (w *WriteWalk) Walk(chk KeyTableChecker, table string, fields []string, values []any, where *types.Map,
-	txEcoID int64, exists bool) bool {
+	txEcoID, target int64, exists bool) bool {
 	*w = WriteWalk{WhereWalk: WhereWalk{Key: w.Key[:0], Values: w.Values[:0]}, Strs: w.Strs[:0],
 		Table: table, Fields: fields, Exists: exists}
 	if len(fields) > MaxShapeFields || len(values) != len(fields) || exists == where.IsEmpty() {
@@ -344,22 +345,13 @@ func (w *WriteWalk) Walk(chk KeyTableChecker, table string, fields []string, val
 		w.Key = append(w.Key, 'i')
 	}
 	w.Key = appendKeyString(w.Key, table)
-	if i := strings.IndexByte(table, '_'); i >= 0 && chk.IsKeyTable(table[i+1:]) {
-		prefix := table[:i]
-		w.IsKeyTable, w.KeyName = true, table[i+1:]
-		switch {
-		case txEcoID <= 1, table == `1_keys`:
-			w.KeyEcosystem = prefix
-		default:
-			w.KeyEcosystem = strconv.FormatInt(txEcoID, 10)
-		}
-		if prefix != `1` {
-			w.Table = `1_` + w.KeyName
-		}
-		if index := getFieldIndex(fields, `ecosystem`); index >= 0 && converter.StrToInt64(Sprint(values[index])) > 0 {
-			if where.IsEmpty() {
-				w.KeyEcosystem = Sprint(values[index])
-			}
+	t, err := WriteTarget(chk, table, fields, values, where, txEcoID)
+	if err != nil || t.Shared && target != 0 && t.Ecosystem != target {
+		return false
+	}
+	if t.Shared {
+		w.IsKeyTable, w.KeyName, w.KeyEcosystem, w.Table = true, t.Name, t.String(), t.Table
+		if t.Explicit {
 			w.Key = append(w.Key, 'c')
 		} else {
 			w.Eco = true

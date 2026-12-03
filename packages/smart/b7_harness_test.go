@@ -67,7 +67,7 @@ var (
 			return sc.payTaxes(pay, sum, t, comment, status)
 		},
 		writeRows: func(sc *SmartContract, fields []string, ivalues []any, table string, where *types.Map, generalRollback, exists bool) (int64, string, *sqldb.OneRow, error) {
-			return sc.writeRows(fields, ivalues, table, where, generalRollback, exists)
+			return sc.writeRows(fields, ivalues, table, where, generalRollback, exists, noTarget)
 		}}
 	b7Old = b7Impl{name: "old", selectFn: b7OldDBSelect, updateExt: b7OldDBUpdateExt, insert: b7OldDBInsert,
 		keyAmount: b7OldUpdateKeyAmount, payTaxes: b7OldPayTaxes, writeRows: b7OldWriteRows}

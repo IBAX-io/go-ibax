@@ -169,7 +169,7 @@ func BftApplyEvidence(sc *SmartContract, body []byte) (int64, error) {
 		return 0, logErrorShort(errBftBlockFull, consts.InvalidObject)
 	}
 	_, id, err := sc.insert([]string{"public_key", "height", "round", "kind", "data", "block_id"},
-		[]any{[]byte(key.PublicKey), int64(e.Height), int64(e.Round), int64(e.Kind), body, block}, "1_bft_evidence")
+		[]any{[]byte(key.PublicKey), int64(e.Height), int64(e.Round), int64(e.Kind), body, block}, "1_bft_evidence", noTarget)
 	if err != nil {
 		return 0, err
 	}
@@ -183,7 +183,7 @@ func BftApplyEvidence(sc *SmartContract, body []byte) (int64, error) {
 	}
 	_, review, err := sc.insert([]string{"evidence_id", "public_key", "stop_height", "deadline", "status", "validators", "quorum"},
 		[]any{id, []byte(key.PublicKey), stop, sc.blockTime() + syspar.GetBftStopReviewDays()*bftDay, sqldb.BftReviewOpen,
-			int64(next.N()), int64(bft.Quorum(next.N()))}, "1_bft_reviews")
+			int64(next.N()), int64(bft.Quorum(next.N()))}, "1_bft_reviews", noTarget)
 	if err != nil {
 		return 0, err
 	}

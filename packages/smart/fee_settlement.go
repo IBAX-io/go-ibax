@@ -97,7 +97,7 @@ func (s *FeeSettlement) Settle(dbTx *sqldb.DbTransaction, header *types.BlockHea
 			"type":              int64(GasScenesType_Settlement),
 			"created_at":        sc.Timestamp,
 		})
-		if _, _, err = sc.insert(values.Keys(), values.Values(), `1_history`); err != nil {
+		if _, _, err = sc.insert(values.Keys(), values.Values(), `1_history`, noTarget); err != nil {
 			return nil, err
 		}
 	}

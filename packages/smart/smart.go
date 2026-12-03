@@ -56,9 +56,12 @@ var (
 
 // SmartContract is storing smart contract data
 type SmartContract struct {
-	ChildChain     bool
-	Rollback       bool
-	FullAccess     bool
+	ChildChain bool
+	Rollback   bool
+	FullAccess bool
+	// nameEco is the ecosystem of the row whose expression EvalIf evaluates, 0 outside of it: a
+	// short name of a contract in the expression means the contract of that ecosystem
+	nameEco        int64
 	SysUpdate      bool
 	VM             *script.VM
 	TxSmart        *types.SmartTransaction
@@ -427,7 +430,7 @@ func (sc *SmartContract) AccessTablePerm(table, action string) (map[string]strin
 		return tablePermission, err
 	}
 	if len(tablePermission[action]) > 0 {
-		ret, err := sc.EvalIf(tablePermission[action])
+		ret, err := sc.EvalIf(tablePermission[action], sc.permEcosystem(table))
 		if err != nil {
 			sc.GetLogger().WithFields(log.Fields{"table": table, "action": action, "permissions": tablePermission[action], "error": err, "type": consts.EvalError}).Error("evaluating table permissions for action")
 			return tablePermission, err
@@ -542,7 +545,7 @@ func (sc *SmartContract) AccessColumns(table string, columns *[]string, update b
 				cond = perm.Read
 			}
 			if len(cond) > 0 {
-				ret, err := sc.EvalIf(cond)
+				ret, err := sc.EvalIf(cond, sc.permEcosystem(table))
 				if err != nil {
 					sc.GetLogger().WithFields(log.Fields{"condition": cond, "column": name,
 						"type": consts.EvalError}).Error("evaluating condition")
@@ -622,7 +625,7 @@ func (sc *SmartContract) AccessRights(condition string, iscondition bool) error 
 		conditions = sp.Conditions
 	}
 	if len(conditions) > 0 {
-		ret, err := sc.EvalIf(conditions)
+		ret, err := sc.EvalIf(conditions, sc.TxSmart.EcosystemID)
 		if err != nil {
 			return err
 		}
@@ -635,8 +638,10 @@ func (sc *SmartContract) AccessRights(condition string, iscondition bool) error 
 	return nil
 }
 
-// EvalIf counts and returns the logical value of the specified expression
-func (sc *SmartContract) EvalIf(conditions string) (bool, error) {
+// EvalIf evaluates the expression of a row of the ecosystem eco: a permission, a conditions
+// column or a parameter. A short name of a contract in it, called or given to ContractAccess or
+// ContractConditions, means the contract of eco, whatever the ecosystem of the transaction.
+func (sc *SmartContract) EvalIf(conditions string, eco int64) (bool, error) {
 	// the constants, which most permissions are, need no run of the virtual machine
 	switch strings.TrimSpace(conditions) {
 	case `true`:
@@ -645,9 +650,30 @@ func (sc *SmartContract) EvalIf(conditions string) (bool, error) {
 		return false, nil
 	}
 	if names := contractAccessNames(conditions); names != nil {
-		return ContractAccess(sc, names...), nil
+		return contractAccessIn(sc, eco, names...), nil
 	}
-	return sc.VM.EvalIf(conditions, uint32(sc.TxSmart.EcosystemID), sc.getExtend())
+	prev := sc.nameEco
+	sc.nameEco = eco
+	defer func() { sc.nameEco = prev }()
+	return sc.VM.EvalIf(conditions, uint32(eco), sc.getExtend())
+}
+
+// nameEcosystem is the ecosystem a short name of a contract means: that of the row whose
+// expression is evaluated, the ecosystem of the transaction outside of one
+func (sc *SmartContract) nameEcosystem() int64 {
+	if sc.nameEco != 0 {
+		return sc.nameEco
+	}
+	return sc.TxSmart.EcosystemID
+}
+
+// permEcosystem is the ecosystem of the permission row of a table named <ecosystem>_<name>, the
+// ecosystem of the transaction for a name without one
+func (sc *SmartContract) permEcosystem(table string) int64 {
+	if prefix, _ := PrefixName(table); len(prefix) > 0 {
+		return converter.StrToInt64(prefix)
+	}
+	return sc.TxSmart.EcosystemID
 }
 
 // accessConds are the conditions parsed by contractAccessNames, by their text: the names of the

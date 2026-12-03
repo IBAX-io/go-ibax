@@ -167,7 +167,7 @@ type writeCandidate struct {
 // writeRows is selectiveLoggingAndUpd, which tells too the rows an update changed as they were
 // before it: their id and the columns of the fields, nil for an insert
 func (sc *SmartContract) writeRows(fields []string, ivalues []any,
-	table string, inWhere *types.Map, generalRollback bool, exists bool) (int64, string, *sqldb.OneRow, error) {
+	table string, inWhere *types.Map, generalRollback bool, exists bool, target int64) (int64, string, *sqldb.OneRow, error) {
 	logger := sc.GetLogger()
 	if generalRollback && sc.BlockHeader == nil {
 		logger.WithFields(log.Fields{"type": consts.EmptyObject}).Error("Block is undefined")
@@ -180,9 +180,9 @@ func (sc *SmartContract) writeRows(fields []string, ivalues []any,
 	defer sc.releaseWalk()
 	w := &sw.write
 	gen := syspar.ColTypeVersion()
-	if !w.Walk(sqldb.KeyTableChecker{}, table, fields, ivalues, inWhere, sc.TxSmart.EcosystemID, exists) ||
+	if !w.Walk(sqldb.KeyTableChecker{}, table, fields, ivalues, inWhere, sc.TxSmart.EcosystemID, target, exists) ||
 		w.IsKeyTable && interfaceTables[w.KeyName] || exists && !w.WalkWhere(inWhere) {
-		return sc.writeBuilt(fields, ivalues, table, inWhere, generalRollback, exists, nil)
+		return sc.writeBuilt(fields, ivalues, table, inWhere, generalRollback, exists, target, nil)
 	}
 	sh := shapes.get(w.Key)
 	var (
@@ -211,13 +211,13 @@ func (sc *SmartContract) writeRows(fields []string, ivalues []any,
 	}
 	switch {
 	case !ok:
-		return sc.writeBuilt(fields, ivalues, table, inWhere, generalRollback, exists, nil)
+		return sc.writeBuilt(fields, ivalues, table, inWhere, generalRollback, exists, target, nil)
 	case sh == nil:
 		cand := &writeCandidate{gen: gen, meta: m, whereTypes: whereTypes, setArgs: sw.setArgs}
 		if exists {
 			cand.whereArgs = qb.AppendWhereArgs(nil, w.Values)
 		}
-		return sc.writeBuilt(fields, ivalues, table, inWhere, generalRollback, exists, cand)
+		return sc.writeBuilt(fields, ivalues, table, inWhere, generalRollback, exists, target, cand)
 	}
 	if shapeCheck {
 		shapeHits.Add(1)
@@ -456,7 +456,7 @@ func keepInsertMaxID(sc *SmartContract, table, tableID string, prevMaxID int64, 
 // writeBuilt is writeRows of a statement the builder makes. The shape of the statement is kept
 // when the walks made the candidate of the same values.
 func (sc *SmartContract) writeBuilt(fields []string, ivalues []any, table string, inWhere *types.Map,
-	generalRollback bool, exists bool, cand *writeCandidate) (int64, string, *sqldb.OneRow, error) {
+	generalRollback bool, exists bool, target int64, cand *writeCandidate) (int64, string, *sqldb.OneRow, error) {
 	var (
 		cost    int64
 		logData map[string]string
@@ -471,6 +471,7 @@ func (sc *SmartContract) writeBuilt(fields []string, ivalues []any, table string
 		Where:        inWhere,
 		TxEcoID:      sc.TxSmart.EcosystemID,
 		KeyTableChkr: sqldb.KeyTableChecker{},
+		Target:       target,
 	}
 	if err := setInterfaceRefs(sqlBuilder); err != nil {
 		return 0, "", nil, err
@@ -874,7 +875,7 @@ func DBSelect(sc *SmartContract, tblname string, inColumns any, id int64, inOrde
 		return 0, nil, logErrorDB(err, fmt.Sprintf("selecting rows from table %s %s where %s order %s",
 			tblname, PrepareColumns(columns), sel.Where, sel.Order))
 	}
-	return sc.readSelect(rows, perm)
+	return sc.readSelect(rows, perm, sc.permEcosystem(tblname))
 }
 
 // keepSelectShape keeps the shape of a select the builder made when the walk made the same values
@@ -940,12 +941,12 @@ func (sc *SmartContract) selectShape(sw *shapeWalk, sh *shape, tblname string, i
 		return 0, nil, logErrorDB(err, fmt.Sprintf("selecting rows from table %s %s where %s order %s",
 			tblname, PrepareColumns(columns), sh.sel.Where, sh.sel.Order))
 	}
-	return sc.readSelect(rows, perm)
+	return sc.readSelect(rows, perm, sc.permEcosystem(tblname))
 }
 
 // readSelect reads the rows of a select of DBSelect, which the filter of the permissions of the
 // table allows
-func (sc *SmartContract) readSelect(rows *sqldb.Rows, perm map[string]string) (int64, []any, error) {
+func (sc *SmartContract) readSelect(rows *sqldb.Rows, perm map[string]string, permEco int64) (int64, []any, error) {
 	defer rows.Close()
 	cols, err := rows.Columns()
 	if err != nil {
@@ -967,9 +968,7 @@ func (sc *SmartContract) readSelect(rows *sqldb.Rows, perm map[string]string) (i
 		result = append(result, reflect.ValueOf(row).Interface())
 	}
 	if perm != nil && len(perm[`filter`]) > 0 {
-		fltResult, err := sc.VM.EvalIf(perm[`filter`], uint32(sc.TxSmart.EcosystemID),
-			sc.getExtend(),
-		)
+		fltResult, err := sc.EvalIf(perm[`filter`], permEco)
 		if err != nil {
 			return 0, nil, err
 		}

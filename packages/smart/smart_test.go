@@ -171,9 +171,43 @@ func TestContractAccessCondition(t *testing.T) {
 			}
 			want, err := sc.VM.EvalIf(cond, 1, sc.getExtend())
 			require.NoError(t, err, cond)
-			got, err := sc.EvalIf(cond)
+			got, err := sc.EvalIf(cond, 1)
 			require.NoError(t, err, cond)
 			require.Equal(t, want, got, "%s %v", cond, stack)
 		}
+	}
+}
+
+// A short name in the expression of a row means the contract of the ecosystem of the row, not of
+// the transaction: a row of ecosystem 1 evaluated in a transaction of ecosystem 7 names @1 (W3)
+func TestEvalIfRowEcosystem(t *testing.T) {
+	InitVM()
+	for _, c := range []struct {
+		cond  string
+		stack []any
+		eco   int64
+		want  bool
+	}{
+		{`ContractAccess("B")`, []any{"@1B"}, 1, true},
+		{`ContractAccess("B")`, []any{"@7B"}, 1, false},
+		{`ContractAccess("B")`, []any{"@7B"}, 7, true},
+		{`ContractAccess("B")`, []any{"@1B"}, 7, false},
+		// the virtual machine runs these: not the form of a ContractAccess of names alone
+		{`ContractAccess("B") || false`, []any{"@1B"}, 1, true},
+		{`ContractAccess("B") || false`, []any{"@7B"}, 1, false},
+		{`false || ContractAccess("B")`, []any{"@7B"}, 7, true},
+	} {
+		sc := &SmartContract{
+			VM:         script.GetVM(),
+			TxSmart:    &types.SmartTransaction{Header: &types.Header{EcosystemID: 7}, MaxSum: "100000"},
+			TxContract: &Contract{Name: "@7Tx", Extend: map[string]any{}, StackCont: c.stack},
+			Key:        &sqldb.Key{},
+		}
+		got, err := sc.EvalIf(c.cond, c.eco)
+		require.NoError(t, err, c.cond)
+		require.Equal(t, c.want, got, "%s %v in a row of ecosystem %d", c.cond, c.stack, c.eco)
+		require.Zero(t, sc.nameEco, "the ecosystem of the row ends with the evaluation")
+		// outside an evaluation a short name means the contract of the transaction
+		require.Equal(t, c.stack[0] == "@7B", ContractAccess(sc, "B"), c.cond)
 	}
 }

@@ -53,6 +53,9 @@ type SQLQueryBuilder struct {
 	whereExpr    string
 	whereArgs    []any
 	TxEcoID      int64
+	// Target is the ecosystem whose permission row the write of a shared table was checked
+	// against; Prepare refuses another target ecosystem. 0 when the write is checked otherwise.
+	Target int64
 }
 
 func (b *SQLQueryBuilder) Prepare() error {
@@ -60,31 +63,19 @@ func (b *SQLQueryBuilder) Prepare() error {
 		return nil
 	}
 
-	idNames := strings.SplitN(b.Table, `_`, 2)
-	if len(idNames) == 2 {
-		b.keyName = idNames[1]
-
-		if b.KeyTableChkr.IsKeyTable(b.keyName) {
-			b.isKeyTable = true
-			if b.TxEcoID > 1 {
-				if b.Table == "1_keys" {
-					b.keyEcosystem = idNames[0]
-				} else {
-					b.keyEcosystem = converter.Int64ToStr(b.TxEcoID)
-				}
-			} else {
-				b.keyEcosystem = idNames[0]
-			}
-			b.Table = `1_` + b.keyName
-
-			if contains, ecosysIndx := isParamsContainsEcosystem(b.Fields, b.FieldValues); contains {
-				if b.Where.IsEmpty() {
-					b.keyEcosystem = fmt.Sprint(b.FieldValues[ecosysIndx])
-				}
-			} else {
-				b.Fields = append(b.Fields, "ecosystem")
-				b.FieldValues = append(b.FieldValues, b.keyEcosystem)
-			}
+	t, err := WriteTarget(b.KeyTableChkr, b.Table, b.Fields, b.FieldValues, b.Where, b.TxEcoID)
+	if err != nil {
+		return err
+	}
+	if t.Shared {
+		if b.Target != 0 && t.Ecosystem != b.Target {
+			return fmt.Errorf("%w: table %s, ecosystem %d, permission of ecosystem %d", ErrCrossEcosystem,
+				b.Table, t.Ecosystem, b.Target)
+		}
+		b.isKeyTable, b.keyName, b.keyEcosystem, b.Table = true, t.Name, t.String(), t.Table
+		if !t.Explicit {
+			b.Fields = append(b.Fields, "ecosystem")
+			b.FieldValues = append(b.FieldValues, b.keyEcosystem)
 		}
 	}
 
@@ -378,15 +369,6 @@ func (b SQLQueryBuilder) normalizeValues() error {
 	}
 
 	return nil
-}
-
-func isParamsContainsEcosystem(fields []string, ivalues []any) (bool, int) {
-	ecosysIndx := getFieldIndex(fields, `ecosystem`)
-	if ecosysIndx >= 0 && len(ivalues) > ecosysIndx && converter.StrToInt64(fmt.Sprint(ivalues[ecosysIndx])) > 0 {
-		return true, ecosysIndx
-	}
-
-	return false, -1
 }
 
 // sqlHexExpr is the expression of a bytea value, bound as its hex

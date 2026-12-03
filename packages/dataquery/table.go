@@ -296,7 +296,7 @@ func (t *Table) holds(cond string) bool {
 		},
 		Key: &sqldb.Key{ID: t.reader.KeyID, AccountID: t.reader.AccountID},
 	}
-	ok, err := sc.EvalIf(cond)
+	ok, err := sc.EvalIf(cond, t.Ecosystem)
 	if err != nil {
 		log.WithFields(log.Fields{"type": consts.EvalError, "error": err, "table": t.physical, "condition": cond}).
 			Warning("evaluating a read condition")
