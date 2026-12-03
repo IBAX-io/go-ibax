@@ -345,25 +345,22 @@ func (sc *SmartContract) isParamsTable(table string) bool {
 // founderGate tells how a write of the parameters of the ecosystem of the transaction is checked.
 // See paramsFounderGate.
 func (sc *SmartContract) founderGate() (gated, allowed bool, err error) {
-	mode, err := sqldb.ControlMode(sc.DbTransaction, sc.TxSmart.EcosystemID)
-	if err != nil {
-		return false, false, logErrorDB(err, "getting the control mode")
-	}
 	founder, err := EcosysParam(sc, `founder_account`)
 	if err != nil {
 		return false, false, err
 	}
-	gated, allowed = paramsFounderGate(mode, sc.actingKeyID(), converter.StrToInt64(founder))
+	gated, allowed = paramsFounderGate(sc.actingKeyID(), converter.StrToInt64(founder))
 	return gated, allowed, nil
 }
 
-// paramsFounderGate tells how a write of the parameters of an ecosystem is checked. In control
-// mode 2 the votings govern the ecosystem, and its founder may have handed it over and destroyed
-// his key: the permissions of the tables and of their columns check the write (gated is false),
-// which name the contracts that change the parameters, themselves run by a voting. In any other
-// mode the founder alone writes them (gated is true; allowed tells whether the key is his).
-func paramsFounderGate(controlMode, keyID, founder int64) (gated, allowed bool) {
-	if controlMode == 2 {
+// paramsFounderGate tells how a write of the parameters of an ecosystem is checked. While the
+// ecosystem has a founder, the founder alone writes them (gated is true; allowed tells whether the
+// key is his). An ecosystem whose founder_account is 0 has handed its governance over (ecosystem 1
+// at the activation of the change stack, which sets it to the account no key signs for): the
+// permissions of the tables and of their columns check the write (gated is false), and they name
+// the contracts that change the parameters.
+func paramsFounderGate(keyID, founder int64) (gated, allowed bool) {
+	if founder == 0 {
 		return false, false
 	}
 	return true, keyID != 0 && keyID == founder

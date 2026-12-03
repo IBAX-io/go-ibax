@@ -18,7 +18,7 @@ import (
 )
 
 // txCache keeps, for one database transaction (the transaction of a block), the results of the
-// reads that the contracts repeat: the rows of 1_tables, the parameters, the control mode of an
+// reads that the contracts repeat: the rows of 1_tables, the parameters, the row of an
 // ecosystem, the highest id of a table, the number of indexes of a table. A result depends on one
 // table, and goes when a statement writes that table; a statement the cache cannot tell the table
 // of and a change of the schema empty it. A rollback to a savepoint takes out the tables written

@@ -194,12 +194,12 @@ func TestModelReadsMatchGorm(t *testing.T) {
 	t.Cleanup(clean)
 	for _, q := range []string{
 		fmt.Sprintf(`INSERT INTO "1_ecosystems" (id, name, info, fee_mode_info, is_valued, emission_amount,
-			token_symbol, token_name, type_emission, type_withdraw, control_mode, digits, frozen) VALUES
-			(%[1]d, 'eco-a', '{"b": 2, "a": [1, "x"]}', '{"fee_mode_detail": {}}', 1, '[{"x": "1"}]', 'SYM', 'Token', 2, 3, 1, 12, 0),
-			(%[1]d + 1, 'eco-b', NULL, NULL, 0, NULL, NULL, NULL, 0, 0, 0, 0, 1),
-			(%[1]d + 2, 'eco-c', '{}', NULL, 2, '[]', '', '', -1, 1, 2, 18, 5),
-			(%[1]d + 3, 'eco-d', NULL, '{}', -1, NULL, 'x', NULL, 9223372036854775807, -9223372036854775808, 0, 0, 0),
-			(%[1]d + 4, 'ünïcode ✓', '" <&>"', NULL, 1, NULL, '<b>', 'tab	name', 0, 0, 0, 0, 0)`, mrEco),
+			token_symbol, token_name, type_emission, type_withdraw, digits, frozen) VALUES
+			(%[1]d, 'eco-a', '{"b": 2, "a": [1, "x"]}', '{"fee_mode_detail": {}}', 1, '[{"x": "1"}]', 'SYM', 'Token', 2, 3, 12, 0),
+			(%[1]d + 1, 'eco-b', NULL, NULL, 0, NULL, NULL, NULL, 0, 0, 0, 1),
+			(%[1]d + 2, 'eco-c', '{}', NULL, 2, '[]', '', '', -1, 1, 18, 5),
+			(%[1]d + 3, 'eco-d', NULL, '{}', -1, NULL, 'x', NULL, 9223372036854775807, -9223372036854775808, 0, 0),
+			(%[1]d + 4, 'ünïcode ✓', '" <&>"', NULL, 1, NULL, '<b>', 'tab	name', 0, 0, 0, 0)`, mrEco),
 		fmt.Sprintf(`INSERT INTO "1_parameters" (id, name, value, conditions, permissions, ecosystem) VALUES
 			(%[1]d, 'p-one', 'v1', 'c1', NULL, %[1]d),
 			(%[1]d + 1, 'p-two', '', '', '{"update": "true"}', %[1]d),
@@ -343,7 +343,7 @@ var (
 		{"info", 3802, "jsonb", -1, 2}, {"fee_mode_info", 3802, "jsonb", -1, 3}, {"is_valued", 20, "int8", -1, 5},
 		{"emission_amount", 3802, "jsonb", -1, 2}, {"token_symbol", 1043, "varchar", 259, 1},
 		{"token_name", 1043, "varchar", 259, 3}, {"type_emission", 20, "int8", -1, 4},
-		{"type_withdraw", 20, "int8", -1, 0}, {"control_mode", 20, "int8", -1, 5}, {"digits", 20, "int8", -1, 4},
+		{"type_withdraw", 20, "int8", -1, 0}, {"digits", 20, "int8", -1, 4},
 		{"frozen", 20, "int8", -1, 5}}
 	parameterColumns = []modelColumn{{"id", 20, "int8", -1, 4}, {"name", 1043, "varchar", 259, 1},
 		{"value", 25, "text", -1, 2}, {"conditions", 25, "text", -1, 3}, {"permissions", 3802, "jsonb", -1, 2},

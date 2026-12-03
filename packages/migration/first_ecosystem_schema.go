@@ -18,7 +18,6 @@ var sqlFirstEcosystemSchema = `
 		t.Column("token_name", "string", {"null": true, "size":255})
 		t.Column("type_emission", "bigint", {"default": "0"})
 		t.Column("type_withdraw", "bigint", {"default": "0"})
-		t.Column("control_mode", "bigint", {"default": "1"})
 		t.Column("digits", "bigint", {"default": "0"})
 		t.Column("frozen", "bigint", {"default": "0"})
 	{{footer "primary"}}
