@@ -49,8 +49,7 @@ func stateTestDB(t *testing.T) *sql.DB {
 	require.NoError(t, err)
 	require.NoError(t, node.AutoMigrate(&sqldb.BftStateHash{}))
 
-	savedConn, savedStates := sqldb.DBConn, states
-	sqldb.DBConn = node
+	restoreConns, savedStates := sqldb.UseConn(node), states
 	dir := t.TempDir()
 	states = &stateHashes{open: func() (*sql.DB, string, error) { return db, dir, nil }}
 	syspar.SetFirstBlockData(&types.FirstBlock{BftConsensus: 1, SnapshotInterval: 10000, SnapshotDelay: 1000})
@@ -58,7 +57,8 @@ func stateTestDB(t *testing.T) *sql.DB {
 		for h := range states.pending {
 			states.wait(h)
 		}
-		sqldb.DBConn, states = savedConn, savedStates
+		restoreConns()
+		states = savedStates
 		syspar.SetFirstBlockData(nil)
 		if raw, err := node.DB(); err == nil {
 			raw.Close()

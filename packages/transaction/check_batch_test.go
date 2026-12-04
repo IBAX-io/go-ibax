@@ -31,11 +31,10 @@ func windowDB(t *testing.T) *gorm.DB {
 	require.NoError(t, err)
 	tx := conn.Begin()
 	require.NoError(t, tx.Error)
-	saved := sqldb.DBConn
-	sqldb.DBConn = tx
+	restore := sqldb.UseConn(tx)
 	sqldb.ResetTxWindow()
 	t.Cleanup(func() {
-		sqldb.DBConn = saved
+		restore()
 		sqldb.ResetTxWindow()
 		tx.Rollback()
 	})

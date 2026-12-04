@@ -48,9 +48,14 @@ func localChain(t *testing.T) {
 	if err := conf.LoadConfig(cfg); err != nil {
 		t.Fatal(err)
 	}
+	restore := sqldb.SaveConns()
 	if err := sqldb.GormInit(conf.Config.DB); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		sqldb.GormClose()
+		restore()
+	})
 	if err := syspar.ReadNodeKeys(); err != nil {
 		t.Fatal(err)
 	}

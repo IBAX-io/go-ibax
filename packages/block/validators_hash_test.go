@@ -73,10 +73,9 @@ func validatorsDB(t *testing.T, schema string, n int) (*gorm.DB, [][]byte) {
 	require.NoError(t, err)
 	tx := conn.Begin()
 	require.NoError(t, tx.Error)
-	saved := sqldb.DBConn
-	sqldb.DBConn = tx
+	restore := sqldb.UseConn(tx)
 	t.Cleanup(func() {
-		sqldb.DBConn = saved
+		restore()
 		tx.Rollback()
 		syspar.SetFirstBlockData(nil)
 	})

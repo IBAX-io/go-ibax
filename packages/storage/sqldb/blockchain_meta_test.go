@@ -28,10 +28,9 @@ func TestBlockChainGetMeta(t *testing.T) {
 	require.NoError(t, err)
 	tx := conn.Begin()
 	require.NoError(t, tx.Error)
-	saved := DBConn
-	DBConn = tx
+	restore := UseConn(tx)
 	t.Cleanup(func() {
-		DBConn = saved
+		restore()
 		tx.Rollback()
 	})
 	require.NoError(t, tx.Exec(`CREATE SCHEMA blockchain_meta; SET LOCAL search_path TO blockchain_meta`).Error)

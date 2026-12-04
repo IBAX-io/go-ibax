@@ -34,10 +34,9 @@ func TestBlockCache(t *testing.T) {
 	require.Equal(t, 12, v)
 	require.Equal(t, 2, loads)
 
-	saved := DBConn
-	DBConn = &gorm.DB{}
+	restore := UseConn(&gorm.DB{})
 	v, _ = c.Get(1, load(13))
-	DBConn = saved
+	restore()
 	require.Equal(t, 13, v)
 	v, _ = c.Get(1, load(14))
 	require.Equal(t, 14, v)

@@ -22,8 +22,7 @@ func TestRejoin(t *testing.T) {
 	}
 	conn, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
 	require.NoError(t, err)
-	saved := sqldb.DBConn
-	t.Cleanup(func() { sqldb.DBConn = saved })
+	t.Cleanup(sqldb.SaveConns())
 	logger := log.WithField("test", "rejoin")
 
 	for _, c := range []struct {
@@ -48,7 +47,7 @@ func TestRejoin(t *testing.T) {
 				require.NoError(t, tx.Create(&sqldb.BlockChain{ID: id, Hash: []byte{1}, Data: []byte{0}, RollbacksHash: []byte{1}, CandidateNodes: []byte{}}).Error)
 			}
 			require.NoError(t, tx.Create(&sqldb.InfoBlock{BlockID: c.state, Hash: []byte{1}, RollbacksHash: []byte{1}, CandidateNodes: []byte{}}).Error)
-			sqldb.DBConn = tx
+			t.Cleanup(sqldb.UseConn(tx))
 
 			err := rejoin(logger)
 			if c.err == "" {
@@ -70,8 +69,7 @@ func TestKeepProofs(t *testing.T) {
 	}
 	conn, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
 	require.NoError(t, err)
-	saved := sqldb.DBConn
-	t.Cleanup(func() { sqldb.DBConn = saved })
+	t.Cleanup(sqldb.SaveConns())
 	const first, height = 100, 150
 	proof := func(h int64) sqldb.BftSetProof {
 		return sqldb.BftSetProof{Height: h, Block: []byte{byte(h)}, Cert: []byte{1}, Exec: []byte(fmt.Sprintf("exec %d", h-2))}
@@ -94,7 +92,7 @@ func TestKeepProofs(t *testing.T) {
 			for _, f := range []int64{2, 80, 120, 153, 161} {
 				require.NoError(t, tx.Create(&sqldb.BftValidatorSet{FromHeight: f, Data: []byte{byte(f)}}).Error)
 			}
-			sqldb.DBConn = tx
+			t.Cleanup(sqldb.UseConn(tx))
 			execs := []sqldb.BftExecHash{{Height: height - 1, Hash: []byte{1}, Data: []byte{}}, {Height: height, Hash: crypto.Hash([]byte("exec 150"))}}
 			err := keepProofs(nil, first, height, c.proofs, execs)
 			if c.err != "" {

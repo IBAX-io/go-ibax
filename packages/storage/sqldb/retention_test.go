@@ -53,10 +53,9 @@ func testDB(t *testing.T) *gorm.DB {
 	require.NoError(t, err)
 	tx := conn.Begin()
 	require.NoError(t, tx.Error)
-	saved := DBConn
-	DBConn = tx
+	restore := UseConn(tx)
 	t.Cleanup(func() {
-		DBConn = saved
+		restore()
 		tx.Rollback()
 	})
 	return tx
@@ -357,9 +356,8 @@ func TestBoundaryBlockTime(t *testing.T) {
 
 	other, err := gorm.Open(postgres.Open(os.Getenv("IBAX_TEST_DSN")+" options='-c lock_timeout=200'"), &gorm.Config{})
 	require.NoError(t, err)
-	saved := DBConn
-	DBConn = other
-	defer func() { DBConn = saved }()
+	restore := UseConn(other)
+	defer restore()
 	var n int64
 	require.ErrorContains(t, DBConn.Raw(`SELECT count(*) FROM "block_chain"`).Row().Scan(&n), "55P03",
 		"DBConn reads block_chain while the boundary block holds it")

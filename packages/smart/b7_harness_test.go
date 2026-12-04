@@ -469,7 +469,7 @@ func b7Open(t testing.TB) *b7Env {
 	}
 	pc, err := pgx.ParseConfig(dsn)
 	require.NoError(t, err)
-	saved := sqldb.DBConn
+	restore := sqldb.SaveConns()
 	// the tests of other packages that share the database lock all rows of "1_keys" in transactions
 	// of some seconds, as TestHotQueriesUseIndexes of sqldb does: the harness waits for them
 	require.NoError(t, sqldb.GormInit(conf.DBConfig{Host: pc.Host, Port: int(pc.Port), User: pc.User, Name: pc.Database,
@@ -522,7 +522,7 @@ func b7Open(t testing.TB) *b7Env {
 		conn.Close()
 		seed(drop...)
 		sqldb.GormClose()
-		sqldb.DBConn = saved
+		restore()
 	})
 	return &b7Env{t: t, conn: conn, shapes: map[string]int{}}
 }

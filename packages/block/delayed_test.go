@@ -34,11 +34,10 @@ func TestDelayedTxs(t *testing.T) {
 	require.NoError(t, err)
 	tx := conn.Begin()
 	require.NoError(t, tx.Error)
-	saved := sqldb.DBConn
-	sqldb.DBConn = tx
+	restore := sqldb.UseConn(tx)
 	dbTx := sqldb.NewDbTransaction(tx)
 	t.Cleanup(func() {
-		sqldb.DBConn = saved
+		restore()
 		tx.Rollback()
 	})
 	require.NoError(t, tx.Exec(`CREATE SCHEMA delayed_txs; SET LOCAL search_path TO delayed_txs`).Error)

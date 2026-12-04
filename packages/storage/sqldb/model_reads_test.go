@@ -165,9 +165,8 @@ func TestModelReadsMatchGorm(t *testing.T) {
 	// the callbacks of a node: gorm counts its statements and empties the cache of the transaction
 	require.NoError(t, registerStatementCount(gdb))
 	require.NoError(t, registerTxCache(gdb))
-	saved := DBConn
-	DBConn = gdb
-	t.Cleanup(func() { DBConn = saved })
+	restore := UseConn(gdb)
+	t.Cleanup(restore)
 
 	var viaSQL, traced atomic.Int64
 	StatementTrace = func(string, []any) {

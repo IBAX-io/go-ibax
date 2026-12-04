@@ -33,10 +33,10 @@ func TestPermColumnOwnEcosystem(t *testing.T) {
 	}
 	pc, err := pgx.ParseConfig(dsn)
 	require.NoError(t, err)
-	saved := sqldb.DBConn
+	restore := sqldb.SaveConns()
 	require.NoError(t, sqldb.GormInit(conf.DBConfig{Host: pc.Host, Port: int(pc.Port), User: pc.User, Name: pc.Database,
 		Password: pc.Password, LockTimeout: 120000, IdleInTxTimeout: 150000, MaxIdleConns: 4, MaxOpenConns: 8}))
-	t.Cleanup(func() { sqldb.GormClose(); sqldb.DBConn = saved })
+	t.Cleanup(func() { sqldb.GormClose(); restore() })
 
 	const name = "permcol_probe"
 	exec := func(q string, args ...any) {

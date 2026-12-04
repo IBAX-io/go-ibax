@@ -162,12 +162,12 @@ func extendTx(t *testing.T) func() *sqldb.DbTransaction {
 	}
 	pc, err := pgx.ParseConfig(dsn)
 	require.NoError(t, err)
-	saved := sqldb.DBConn
+	restore := sqldb.SaveConns()
 	require.NoError(t, sqldb.GormInit(conf.DBConfig{Host: pc.Host, Port: int(pc.Port), User: pc.User, Name: pc.Database,
 		Password: pc.Password, LockTimeout: 5000, IdleInTxTimeout: 5000, MaxIdleConns: 1, MaxOpenConns: 2}))
 	t.Cleanup(func() {
 		sqldb.GormClose()
-		sqldb.DBConn = saved
+		restore()
 	})
 	return func() *sqldb.DbTransaction {
 		tr, err := sqldb.StartTransaction()

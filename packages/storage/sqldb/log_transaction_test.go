@@ -23,9 +23,8 @@ func TestKnownLogTransactions(t *testing.T) {
 	}
 	conn, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
 	require.NoError(t, err)
-	saved := DBConn
-	DBConn = conn
-	t.Cleanup(func() { DBConn = saved })
+	restore := UseConn(conn)
+	t.Cleanup(restore)
 
 	var hashes, logged [][]byte
 	for i := range 3*knownChunk + 7 {

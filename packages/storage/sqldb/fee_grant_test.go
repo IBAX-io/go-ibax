@@ -32,9 +32,8 @@ func TestHasFeeGrantsInBlock(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, registerStatementCount(gdb))
 	require.NoError(t, registerTxCache(gdb))
-	saved := DBConn
-	DBConn = gdb
-	t.Cleanup(func() { DBConn = saved })
+	restore := UseConn(gdb)
+	t.Cleanup(restore)
 	tx := gdb.Begin()
 	require.NoError(t, tx.Error)
 	t.Cleanup(func() { tx.Rollback() })

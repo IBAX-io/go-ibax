@@ -229,6 +229,22 @@ func createDatabase(dsn string, dbName string) error {
 	return result.Error
 }
 
+// SaveConns returns the function that puts back DBConn and the pool of the blocks as they are
+// now: a test that opens its own pools, by GormInit or UseConn, leaves the next test the pools it
+// found
+func SaveConns() (restore func()) {
+	db, exec := DBConn, execConn
+	return func() { DBConn, execConn = db, exec }
+}
+
+// UseConn makes db the pool of the node and of the blocks, so a transaction a block starts runs on
+// db too, and returns the function that puts back the pools it replaced
+func UseConn(db *gorm.DB) (restore func()) {
+	restore = SaveConns()
+	DBConn, execConn = db, nil
+	return restore
+}
+
 // GormClose is closing Gorm connection
 func GormClose() error {
 	var err error

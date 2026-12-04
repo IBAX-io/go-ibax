@@ -30,10 +30,9 @@ func TestHeaderFromBlockChain(t *testing.T) {
 	require.NoError(t, err)
 	tx := conn.Begin()
 	require.NoError(t, tx.Error)
-	saved := sqldb.DBConn
-	sqldb.DBConn = tx
+	restore := sqldb.UseConn(tx)
 	t.Cleanup(func() {
-		sqldb.DBConn = saved
+		restore()
 		tx.Rollback()
 	})
 	require.NoError(t, tx.Exec(`CREATE SCHEMA prevheader_test; SET LOCAL search_path TO prevheader_test`).Error)

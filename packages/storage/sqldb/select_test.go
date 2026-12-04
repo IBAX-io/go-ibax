@@ -25,8 +25,7 @@ func TestSelectSQL(t *testing.T) {
 		&gorm.Config{DryRun: true, DisableAutomaticPing: true})
 	require.NoError(t, err)
 	if DBConn == nil {
-		DBConn = db
-		defer func() { DBConn = nil }()
+		defer UseConn(db)()
 	}
 	cases := []Select{
 		{Table: "1_keys", Columns: `"id","amount"`, Where: `id = ?`, Args: []any{"5"}, Order: "id", Limit: 1},

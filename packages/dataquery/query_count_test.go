@@ -34,10 +34,9 @@ func countDB(t *testing.T, rows int) {
 	conn, err := gorm.Open(postgres.New(postgres.Config{DSN: dsn + " search_path=" + schema, PreferSimpleProtocol: true}),
 		&gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
-	saved := sqldb.DBConn
-	sqldb.DBConn = conn
+	restore := sqldb.UseConn(conn)
 	t.Cleanup(func() {
-		sqldb.DBConn = saved
+		restore()
 		if db, err := conn.DB(); err == nil {
 			db.Close()
 		}

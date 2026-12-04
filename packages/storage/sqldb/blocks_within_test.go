@@ -27,10 +27,9 @@ func TestGetBlocksWithin(t *testing.T) {
 	require.NoError(t, err)
 	tx := conn.Begin()
 	require.NoError(t, tx.Error)
-	saved := DBConn
-	DBConn = tx
+	restore := UseConn(tx)
 	t.Cleanup(func() {
-		DBConn = saved
+		restore()
 		tx.Rollback()
 	})
 	require.NoError(t, tx.Exec(`CREATE SCHEMA blocks_within; SET LOCAL search_path TO blocks_within`).Error)

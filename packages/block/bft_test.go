@@ -27,7 +27,12 @@ func TestMemStateRestoreReloads(t *testing.T) {
 	}
 	require.NoError(t, conf.LoadConfig(config))
 	conf.Config.DB.Name = name
+	restore := sqldb.SaveConns()
 	require.NoError(t, sqldb.GormInit(conf.Config.DB))
+	t.Cleanup(func() {
+		sqldb.GormClose()
+		restore()
+	})
 	log.SetLevel(log.FatalLevel)
 	require.NoError(t, syspar.SysUpdate(nil))
 	require.NoError(t, syspar.SysTableColType(nil))
