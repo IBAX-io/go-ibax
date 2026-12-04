@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"math/rand"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -335,9 +336,27 @@ func (sc *SmartContract) IsCustomTable(table string) (isCustom bool, err error) 
 	return false, nil
 }
 
-// isParamsTable tells whether the table is one of the parameters of the ecosystem, the
-// parameters or the parameters of its applications
+// isParamsTable tells whether a write is to the parameters of the ecosystem of the transaction, the
+// parameters or the parameters of its applications. A write names its table as its permission
+// table, <ecosystem>_<name> (Target.PermTable): the prefix is the ecosystem of the transaction and
+// the name parameters or app_params.
 func (sc *SmartContract) isParamsTable(table string) bool {
+	return paramsTable(table, sc.TxSmart.EcosystemID)
+}
+
+// paramsTable tells whether table, named <ecosystem>_<name>, is the parameters or the
+// parameters of the applications of the ecosystem eco
+func paramsTable(table string, eco int64) bool {
+	prefix, name := PrefixName(table)
+	if prefix != strconv.FormatInt(eco, 10) {
+		return false
+	}
+	return name == `parameters` || name == `app_params`
+}
+
+// readsParams tells whether a read of the table is a read of the parameters, which no permission
+// checks: the table as a contract or a page names it, parameters or app_params
+func (sc *SmartContract) readsParams(table string) bool {
 	name := qb.GetTableName(sc.TxSmart.EcosystemID, table)
 	return name == `1_parameters` || name == `1_app_params`
 }
@@ -393,10 +412,10 @@ func (sc *SmartContract) AccessTablePerm(table, action string) (map[string]strin
 	if !isRead && bftTables[strings.ToLower(table)] {
 		return tablePermission, fmt.Errorf("table %s: %w", table, errBftTable)
 	}
-	if sc.isParamsTable(table) {
-		if isRead {
-			return tablePermission, nil
-		}
+	if isRead && sc.readsParams(table) {
+		return tablePermission, nil
+	}
+	if !isRead && sc.isParamsTable(table) {
 		gated, allowed, err := sc.founderGate()
 		if err != nil {
 			return tablePermission, err
@@ -462,10 +481,10 @@ func getPermColumns(input string) (perm permColumn, err error) {
 
 // AccessColumns checks access rights to the columns
 func (sc *SmartContract) AccessColumns(table string, columns *[]string, update bool) error {
-	if sc.isParamsTable(table) {
-		if !update {
-			return nil
-		}
+	if !update && sc.readsParams(table) {
+		return nil
+	}
+	if update && sc.isParamsTable(table) {
 		gated, allowed, err := sc.founderGate()
 		if err != nil {
 			return err
