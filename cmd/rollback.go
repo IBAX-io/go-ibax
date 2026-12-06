@@ -6,11 +6,15 @@
 package cmd
 
 import (
+	"errors"
+
+	"github.com/IBAX-io/go-ibax/packages/block"
 	"github.com/IBAX-io/go-ibax/packages/conf"
 	"github.com/IBAX-io/go-ibax/packages/conf/syspar"
 	"github.com/IBAX-io/go-ibax/packages/rollback"
 	"github.com/IBAX-io/go-ibax/packages/smart"
 	"github.com/IBAX-io/go-ibax/packages/storage/sqldb"
+	"github.com/IBAX-io/go-ibax/packages/types"
 	"github.com/IBAX-io/go-ibax/packages/utils"
 
 	log "github.com/sirupsen/logrus"
@@ -18,6 +22,20 @@ import (
 )
 
 var blockID int64
+
+// rollbackAllowed refuses the rollback of a chain of the BFT consensus: a block the validators
+// committed is final, and a local rollback leaves the certificates, the execution hashes and the
+// validator sets of the heights it takes back in the database, so the node contradicts itself and
+// the chain. A chain whose first block cannot be read is refused too: its consensus is unknown.
+func rollbackAllowed(data *types.FirstBlock, ok bool) error {
+	if !ok || data == nil {
+		return errors.New("the first block cannot be read, so the consensus of the chain is unknown: the rollback is refused")
+	}
+	if data.BftConsensus == 1 {
+		return errors.New("the chain commits its blocks by the BFT consensus and a committed block is final: the rollback is refused; restore the node from a snapshot or join the chain again")
+	}
+	return nil
+}
 
 // rollbackCmd represents the rollback command
 var rollbackCmd = &cobra.Command{
@@ -30,6 +48,10 @@ var rollbackCmd = &cobra.Command{
 
 		if err := sqldb.GormInit(conf.Config.DB); err != nil {
 			log.WithError(err).Fatal("init db")
+			return
+		}
+		if err := rollbackAllowed(block.GetDataFromFirstBlock()); err != nil {
+			log.WithError(err).Fatal("rollback refused")
 			return
 		}
 		if err := syspar.SysUpdate(nil); err != nil {
