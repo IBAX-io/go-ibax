@@ -1040,21 +1040,15 @@ VALUES
         NewPubkey string "optional"
         Ecosystem int "optional"
     }
-    func getEcosystem() {
-        $e_id = Int($Ecosystem)
-        if $e_id == 0 {
-            $e_id = $ecosystem_id
-        }
-        $eco = DBFind("@1ecosystems").Where({"id": $e_id}).Row()
-        if !$eco {
-            warning Sprintf(LangRes("@1ecosystem_not_found"), $e_id)
-        }
-    }
-    func canOpt() bool {
-        return $free_membership == 1 || $e_id == 1
-    }
     conditions {
-        getEcosystem()
+        // A key opens its account in ecosystem 1 only: another ecosystem takes its members through
+        // its admission, never through this contract
+        if $ecosystem_id != 1 {
+            warning Sprintf("NewUser opens an account in ecosystem 1 only, not in ecosystem %d", $ecosystem_id)
+        }
+        if Int($Ecosystem) != 0 && Int($Ecosystem) != 1 {
+            warning Sprintf("NewUser opens an account in ecosystem 1 only, not in ecosystem %d", Int($Ecosystem))
+        }
         if Size($NewPubkey) == 0 {
             warning "You did not enter the public key"
         }
@@ -1071,61 +1065,35 @@ VALUES
         $pub = HexToPub($NewPubkey)
         $account = IdToAddress($newId)
 
-        $k = DBFind("@1keys").Where({"id": $newId, "account": $account, "ecosystem": $e_id}).Row()
-
-        $free_membership = Int(DBFind("@1parameters").Where({"ecosystem": $e_id, "name": "free_membership"}).One("value"))
+        $k = DBFind("@1keys").Where({"id": $newId, "account": $account, "ecosystem": 1}).Row()
     }
 
     action {
-        var iscan bool
-        iscan = canOpt()
-        if !iscan {
-            warning Sprintf(LangRes("@1eco_no_open_new_user"), $eco["name"], $e_id)
-        }
         if $k {
-            var kid int kpub string
-            kid = Int($k["id"])
-            kpub = $k["pub"]
             // A blocked account, like the guest account, never gets a key
             if Int($k["blocked"]) == 1 {
                 warning Sprintf("Account %s is blocked", $account)
             }
-            if Size(kpub) != 0 {
-                warning Sprintf(LangRes("@1template_user_exists"), IdToAddress($newId))
+            if Size($k["pub"]) != 0 {
+                warning Sprintf(LangRes("@1template_user_exists"), $account)
             }
-            DBUpdateExt("@1keys", {"id": kid, "ecosystem": $e_id}, {"pub": $pub})
-            $result = $account
-        }else{
-            DBInsert("@1keys", {"id": $newId, "account": $account, "pub": $pub, "ecosystem": $e_id})
-            if !DBFind("@1keys").Where({"ecosystem": 1, "account": $account}).Row() {
-                DBInsert("@1keys", {"id": $newId, "account": $account, "pub": $pub, "ecosystem": 1})
-                var h map
-                $whiteHoleBalance = DBFind("@1keys").Where({"account": $white_hole_account,"ecosystem":1}).Columns("amount").One("amount")
-                h["sender_id"] =$white_hole_key
-                h["sender_balance"] = $whiteHoleBalance
-                h["recipient_id"] = $newId
-                h["comment"] = "New User"
-                h["block_id"] = $block
-                h["txhash"] = $txhash
-                h["ecosystem"] = 1
-                h["type"] = 4
-                h["created_at"] = $time
-                DBInsert("@1history", h)
-            }
-            $result = $account
+            // An account that received coins before it registered: its key is set now
+            DBUpdateExt("@1keys", {"id": $newId, "ecosystem": 1}, {"pub": $pub})
+        } else {
+            DBInsert("@1keys", {"id": $newId, "account": $account, "pub": $pub, "ecosystem": 1})
         }
         var h map
-        $whiteHoleBalance = DBFind("@1keys").Where({"account": $white_hole_account,"ecosystem":$ecosystem_id}).Columns("amount").One("amount")
-        h["sender_id"] =$white_hole_key
-        h["sender_balance"] = $whiteHoleBalance
+        h["sender_id"] = $white_hole_key
+        h["sender_balance"] = DBFind("@1keys").Where({"account": $white_hole_account, "ecosystem": 1}).Columns("amount").One("amount")
         h["recipient_id"] = $newId
         h["comment"] = "New User"
         h["block_id"] = $block
         h["txhash"] = $txhash
-        h["ecosystem"] = $ecosystem_id
+        h["ecosystem"] = 1
         h["type"] = 4
         h["created_at"] = $time
         DBInsert("@1history", h)
+        $result = $account
     }
 }
 ', '%[1]d', 'ContractConditions("NodeOwnerCondition")', '1', '%[1]d'),
