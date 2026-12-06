@@ -216,38 +216,13 @@ func iswapEcosystems(c *chainClient, cfg iswapConfig, s *iswapState) error {
 	return nil
 }
 
-// iswapTokens opens the ecosystems of iSwap and of the tokens to new members, and issues the tokens
+// iswapTokens issues the tokens of the token ecosystems
 func iswapTokens(c *chainClient, cfg iswapConfig, s *iswapState) error {
-	ids, err := c.contractIDs("@1EditParameter", "@1NewParameter", "@1NewToken")
+	ids, err := c.contractIDs("@1NewToken")
 	if err != nil {
 		return err
 	}
-	var open, issue []*signedTx
-	for _, eco := range append([]int64{s.Ecosystem}, s.Tokens...) {
-		// a new ecosystem has no free_membership: closed
-		var p struct {
-			ID string `json:"id"`
-		}
-		var tx *signedTx
-		err := c.nodes[0].get("ecosystemparam/free_membership?ecosystem="+strconv.FormatInt(eco, 10), &p)
-		var apiErr *apiError
-		switch {
-		case errors.As(err, &apiErr) && apiErr.Code == "E_PARAMNOTFOUND":
-			tx, err = c.signer.contractIn(c.founder, eco, ids["@1NewParameter"], map[string]any{"Name": "free_membership", "Value": "1", "Conditions": `ContractConditions("@1DeveloperCondition")`})
-		case err != nil:
-			return fmt.Errorf("free_membership of ecosystem %d: %w", eco, err)
-		default:
-			pid, perr := strconv.ParseInt(p.ID, 10, 64)
-			if perr != nil {
-				return fmt.Errorf("free_membership of ecosystem %d: id %q", eco, p.ID)
-			}
-			tx, err = c.signer.contractIn(c.founder, eco, ids["@1EditParameter"], map[string]any{"Id": pid, "Value": "1"})
-		}
-		if err != nil {
-			return err
-		}
-		open = append(open, tx)
-	}
+	var issue []*signedTx
 	for i, eco := range s.Tokens {
 		symbol := "IST" + strconv.Itoa(i)
 		tx, err := c.signer.contractIn(c.founder, eco, ids["@1NewToken"], map[string]any{"Symbol": symbol, "Name": "iSwap test " + symbol, "Amount": iswapSupply, "Digits": "6"})
@@ -255,9 +230,6 @@ func iswapTokens(c *chainClient, cfg iswapConfig, s *iswapState) error {
 			return err
 		}
 		issue = append(issue, tx)
-	}
-	if err := c.run("free_membership 1", open, cfg.batch, cfg.timeout); err != nil {
-		return err
 	}
 	return c.run("NewToken", issue, cfg.batch, cfg.timeout)
 }
@@ -376,17 +348,31 @@ func (c *chainClient) each(step string, accounts []*account, cfg iswapConfig, si
 	return c.run(step, txs, cfg.batch, cfg.timeout)
 }
 
+// iswapMembersPerTx is how many keys one @1MembershipAdd of the founder adds
+const iswapMembersPerTx = 50
+
 // iswapMembers makes the accounts members of the ecosystem of iSwap, whose transactions they sign,
-// and of the token ecosystems, whose tokens they trade
+// and of the token ecosystems, whose tokens they trade. An ecosystem other than 1 takes its members
+// through its admission: the founder, its developer, adds their keys with @1MembershipAdd.
 func iswapMembers(c *chainClient, cfg iswapConfig, s *iswapState) error {
-	id, err := c.nodes[0].contractID("@1NewUser")
+	id, err := c.nodes[0].contractID("@1MembershipAdd")
 	if err != nil {
 		return err
 	}
 	for _, eco := range append([]int64{s.Ecosystem}, s.Tokens...) {
-		if err := c.each(fmt.Sprintf("NewUser of ecosystem %d", eco), cfg.accounts, cfg, func(a *account) (*signedTx, error) {
-			return c.signer.contract(a, id, map[string]any{"NewPubkey": fmt.Sprintf("%x", a.public.Bytes()), "Ecosystem": eco})
-		}); err != nil {
+		var txs []*signedTx
+		for from := 0; from < len(cfg.accounts); from += iswapMembersPerTx {
+			keys := make([]string, 0, iswapMembersPerTx)
+			for _, a := range cfg.accounts[from:min(from+iswapMembersPerTx, len(cfg.accounts))] {
+				keys = append(keys, fmt.Sprintf("%x", a.public.Bytes()))
+			}
+			tx, err := c.signer.contractIn(c.founder, eco, id, map[string]any{"Keys": strings.Join(keys, ",")})
+			if err != nil {
+				return err
+			}
+			txs = append(txs, tx)
+		}
+		if err := c.run(fmt.Sprintf("MembershipAdd of ecosystem %d", eco), txs, cfg.batch, cfg.timeout); err != nil {
 			return err
 		}
 	}
