@@ -337,12 +337,18 @@ func (d *bftDriver) restore() error {
 	return nil
 }
 
-// holdSigning keeps the machine from signing at a height below the sign state the node stored, and
-// restores that state at its height. The node stored it at a height it signed at, so a database
+// holdSigning keeps the machine from signing once the executor stopped (ErrExecHash) and at a height
+// below the sign state the node stored, and restores that state at its height. A node whose
+// execution is not that of the chain checks no proposal by the execution of the chain: it signs
+// nothing, not even a vote of nil, till its operator restores it. The node stored it at a height it signed at, so a database
 // restored or rolled back below that height takes the node to heights it signed at already: it
 // follows them as a node that is no validator, and writes no sign state over the stored one, till
 // the blocks of the others bring it to the height of the state.
 func (d *bftDriver) holdSigning() {
+	if bftExec.halted() != nil {
+		d.m.Abstain()
+		return
+	}
 	s := d.signedAhead
 	if s == nil {
 		return
@@ -450,6 +456,7 @@ func (d *bftDriver) event(e any) {
 	if !d.moveHeight() {
 		return
 	}
+	d.holdSigning()
 	switch e := e.(type) {
 	case bftExpired:
 		d.expired(e)
@@ -518,6 +525,7 @@ func (d *bftDriver) tick() {
 	if !d.moveHeight() {
 		return
 	}
+	d.holdSigning()
 	busy := d.startWork()
 	d.checkLiveness(now, busy, d.m.Round(), d.silent)
 	if time.Since(d.resent) < bftResend {

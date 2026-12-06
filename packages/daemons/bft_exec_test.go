@@ -15,9 +15,11 @@ import (
 	"github.com/IBAX-io/go-ibax/packages/block"
 	"github.com/IBAX-io/go-ibax/packages/consts"
 	"github.com/IBAX-io/go-ibax/packages/metrics"
+	"github.com/IBAX-io/go-ibax/packages/service/bftmon"
 
 	dto "github.com/prometheus/client_model/go"
 	log "github.com/sirupsen/logrus"
+	"github.com/sirupsen/logrus/hooks/test"
 	"github.com/stretchr/testify/require"
 )
 
@@ -146,4 +148,26 @@ func TestBftSyncWaitsForExecutor(t *testing.T) {
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
 	require.ErrorIs(t, commitSynced(cancelled, consts.BftSetDelay+2, nil, nil), context.Canceled)
+}
+
+// The stop of the executor on an execution hash of the chain not that of the node is the major
+// alert bft_exec_diverged, whose entry has the heights and both hashes for the monitoring
+func TestBftExecutorDivergedAlert(t *testing.T) {
+	logger, hook := test.NewNullLogger()
+	e := testExecutor(5)
+	e.logger = log.NewEntry(logger)
+	e.failed(7, &block.ExecHashError{Height: 7, ExecHeight: 5, Chain: []byte{0xaa, 0x01}, Node: []byte{0xbb, 0x02}})
+	require.ErrorIs(t, e.halted(), block.ErrExecHash)
+	entry := hook.LastEntry()
+	require.NotNil(t, entry)
+	require.Equal(t, log.ErrorLevel, entry.Level)
+	require.Equal(t, bftmon.ExecDiverged, entry.Data["alert"])
+	require.Equal(t, bftmon.SeverityMajor, entry.Data["severity"])
+	require.Equal(t, int64(7), entry.Data["height"])
+	require.Equal(t, int64(5), entry.Data["exec_height"])
+	require.Equal(t, "aa01", entry.Data["chain_exec_hash"])
+	require.Equal(t, "bb02", entry.Data["node_exec_hash"])
+	var active bool
+	bftmon.Update(func(s *bftmon.State) { active = s.Alerts[bftmon.ExecDiverged].Active })
+	require.True(t, active)
 }

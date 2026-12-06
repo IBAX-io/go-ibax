@@ -7,6 +7,7 @@ package daemons
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"sync"
@@ -18,6 +19,7 @@ import (
 	"github.com/IBAX-io/go-ibax/packages/consts"
 	"github.com/IBAX-io/go-ibax/packages/faults"
 	"github.com/IBAX-io/go-ibax/packages/metrics"
+	"github.com/IBAX-io/go-ibax/packages/service/bftmon"
 	"github.com/IBAX-io/go-ibax/packages/storage/sqldb"
 
 	log "github.com/sirupsen/logrus"
@@ -326,13 +328,27 @@ func (e *bftExecutor) failed(height int64, err error) {
 	defer e.mu.Unlock()
 	if errors.Is(err, block.ErrExecHash) {
 		e.stopped = err
-		e.logger.WithFields(fields).Error("the execution of this node is not that of the chain: the executor stops")
+		var diverged *block.ExecHashError
+		if errors.As(err, &diverged) {
+			fields["exec_height"] = diverged.ExecHeight
+			fields["chain_exec_hash"] = hex.EncodeToString(diverged.Chain)
+			fields["node_exec_hash"] = hex.EncodeToString(diverged.Node)
+		}
+		logAlert(e.logger, bftmon.ExecDiverged, time.Now(), fields,
+			"the execution of this node is not that of the chain: the executor stops and the node signs nothing")
 		close(e.progress)
 		e.progress = make(chan struct{})
 		return
 	}
 	e.retryAt = time.Now().Add(bftExecRetry)
 	e.logger.WithFields(fields).Error("executing a committed block")
+}
+
+// halted is the error that stopped the executor, ErrExecHash, or nil
+func (e *bftExecutor) halted() error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.stopped
 }
 
 // moved takes the executed height

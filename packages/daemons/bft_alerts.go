@@ -94,11 +94,16 @@ type bftWatch struct {
 
 // alert logs an alert and records it in bftmon
 func (d *bftDriver) alert(name string, now time.Time, fields log.Fields, msg string) {
+	logAlert(d.logger, name, now, fields, msg)
+}
+
+// logAlert logs the entry of an alert by logger, with the fields alert and severity, and records it
+func logAlert(logger *log.Entry, name string, now time.Time, fields log.Fields, msg string) {
 	fields["alert"], fields["severity"] = name, bftmon.Severity(name)
 	if _, ok := fields["type"]; !ok {
 		fields["type"] = consts.BlockError
 	}
-	e := d.logger.WithFields(fields)
+	e := logger.WithFields(fields)
 	if bftmon.Severity(name) == bftmon.SeverityMajor {
 		e.Error(msg)
 	} else {

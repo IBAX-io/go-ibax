@@ -23,6 +23,9 @@ const (
 	ValidatorStopped = "bft_validator_stopped"
 	ReviewOverdue    = "bft_review_overdue"
 	ClockSkew        = "bft_clock_skew"
+	// ExecDiverged is the execution of the node that is not that of the chain: its executor
+	// stopped and the node signs nothing till its operator restores it
+	ExecDiverged = "bft_exec_diverged"
 )
 
 // The severities of the alerts
@@ -79,7 +82,7 @@ const EscalationHeights = 1000
 // Severity is the severity of an alert, the value of the field severity of its log entries
 func Severity(alert string) string {
 	switch alert {
-	case Stall, QuorumRisk, SetBelow4:
+	case Stall, QuorumRisk, SetBelow4, ExecDiverged:
 		return SeverityMajor
 	}
 	return SeverityWarning

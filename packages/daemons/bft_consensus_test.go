@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/IBAX-io/go-ibax/packages/bft"
+	"github.com/IBAX-io/go-ibax/packages/block"
 	"github.com/IBAX-io/go-ibax/packages/common/crypto"
 
 	log "github.com/sirupsen/logrus"
@@ -249,5 +250,36 @@ func TestBftDriverHoldsSigningBelowTheStoredHeight(t *testing.T) {
 	d.holdSigning()
 	if d.signedAhead != nil {
 		t.Fatal("a state below the height is held")
+	}
+}
+
+// A node whose executor stopped on an execution hash of the chain not that of its own signs
+// nothing: no proposal, no vote, not even of nil, and stores no sign state
+func TestBftDriverSignsNothingOnceTheExecutorStopped(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	saved := bftExec
+	bftExec = testExecutor(0)
+	t.Cleanup(func() { bftExec = saved })
+
+	// the proposer of height 1 signs a proposal and votes before the stop
+	d := newSignDriver(t, ctx, true)
+	d.holdSigning()
+	d.apply(d.m.Start())
+	if len(d.sent) == 0 {
+		t.Fatal("the proposer signs nothing with its executor running")
+	}
+
+	bftExec.failed(1, &block.ExecHashError{Height: 1, ExecHeight: 0})
+	d = newSignDriver(t, ctx, true)
+	d.holdSigning()
+	d.apply(d.m.Start())
+	for r := uint32(0); r < 3; r++ {
+		d.apply(d.m.OnTimeout(bft.Timeout{Height: 1, Round: r, Step: bft.StepPropose}))
+		d.apply(d.m.OnTimeout(bft.Timeout{Height: 1, Round: r, Step: bft.StepPrevote}))
+		d.apply(d.m.OnTimeout(bft.Timeout{Height: 1, Round: r, Step: bft.StepPrecommit}))
+	}
+	if len(d.sent) != 0 || d.stored != nil || len(d.unsent) != 0 {
+		t.Fatalf("a node of a stopped executor: %d messages sent, %d held, state stored %v", len(d.sent), len(d.unsent), d.stored != nil)
 	}
 }

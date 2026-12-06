@@ -38,6 +38,20 @@ var (
 	ErrExecHash = errors.New("the execution hash the chain committed is not that of this node")
 )
 
+// ExecHashError is ErrExecHash of a committed block: block Height carries Chain, the execution
+// hash of block ExecHeight the validators agreed on, and Node is the hash of this node's execution
+type ExecHashError struct {
+	Height, ExecHeight int64
+	Chain, Node        []byte
+}
+
+func (e *ExecHashError) Error() string {
+	return fmt.Sprintf("%v: block %d carries %x of block %d, this node has %x", ErrExecHash, e.Height, e.Chain, e.ExecHeight, e.Node)
+}
+
+// Unwrap is ErrExecHash
+func (e *ExecHashError) Unwrap() error { return ErrExecHash }
+
 func init() {
 	sqldb.ParseWindowTxs = windowTxs
 }
@@ -354,8 +368,7 @@ func (b *Block) checkExecHash() error {
 		return err
 	}
 	if !bytes.Equal(b.Header.ExecHash, exec) {
-		return fmt.Errorf("%w: block %d carries %x of block %d, this node has %x", ErrExecHash, b.Header.BlockId,
-			b.Header.ExecHash, b.Header.BlockId-consts.BftExecDepth, exec)
+		return &ExecHashError{Height: b.Header.BlockId, ExecHeight: b.Header.BlockId - consts.BftExecDepth, Chain: b.Header.ExecHash, Node: exec}
 	}
 	return nil
 }
