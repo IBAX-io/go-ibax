@@ -938,6 +938,15 @@ lp:
 	return result, nil
 }
 
+// registersItself reports whether a key its ecosystem does not know may sign the transaction: only
+// its own registration, @1NewUser in ecosystem 1, with the public key in the header (GetSignedBy
+// has checked that it is the signer's). Another ecosystem takes its members through its admission:
+// a key it does not know signs nothing there.
+func registersItself(contract *Contract, ecosystem, signedBy int64, public []byte) bool {
+	return contract != nil && contract.Name == NewUserContract && ecosystem == consts.DefaultTokenEcosystem &&
+		signedBy == 0 && len(public) > 0
+}
+
 // CheckTxSign verifies that the key that signs the transaction is the signer the header names,
 // and that the signature holds. It is called before a transaction runs, whatever its type: a
 // contract transaction does not reach its contract body and a transfer transaction does not move
@@ -972,9 +981,7 @@ func (sc *SmartContract) CheckTxSign() error {
 	}
 
 	if !isFound {
-		// A key the ecosystem does not know signs only its own registration: @1NewUser, with the
-		// public key in the header (GetSignedBy has checked that it is the signer's)
-		if sc.TxContract == nil || sc.TxContract.Name != NewUserContract || sc.TxSmart.SignedBy != 0 || len(public) == 0 {
+		if !registersItself(sc.TxContract, sc.TxSmart.EcosystemID, sc.TxSmart.SignedBy, public) {
 			err = fmt.Errorf(eEcoKeyNotFound, converter.AddressToString(signedBy), sc.TxSmart.EcosystemID)
 			sc.GetLogger().WithFields(log.Fields{"type": consts.ContractError, "error": err}).Error("looking for keyid")
 			return err
