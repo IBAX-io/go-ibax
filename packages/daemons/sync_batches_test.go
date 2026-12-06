@@ -24,8 +24,8 @@ type testHost struct {
 	mu               sync.Mutex
 	asked            []int64 // the first block of each request of blocks
 	certAsks         []int64 // the counts of the requests of certificates
-	playing          bool    // a batch is playing
-	askedWhilePlay   int     // requests of blocks while a batch played
+	played           int64   // the last block of the batches whose play returned
+	askedEarly       int     // requests of blocks made before the batch ahead of them played
 }
 
 func (h *testHost) use(t *testing.T) {
@@ -35,8 +35,10 @@ func (h *testHost) use(t *testing.T) {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		h.asked = append(h.asked, from)
-		if h.playing {
-			h.askedWhilePlay++
+		// the request is made while the batch ahead of it still plays: the player of that
+		// batch waits for it, so the order holds whenever the goroutine of the request runs
+		if h.played < from-1 {
+			h.askedEarly++
 		}
 		if from < h.notKept {
 			return nil, 0, tcpclient.ErrNotKept
@@ -70,12 +72,9 @@ func (h *testHost) use(t *testing.T) {
 // player plays the blocks in order, and fails at the block fail
 func (h *testHost) player(t *testing.T, next *int64, fail int64) func(b batch) (int64, error) {
 	return func(b batch) (int64, error) {
-		h.mu.Lock()
-		h.playing = true
-		h.mu.Unlock()
 		defer func() {
 			h.mu.Lock()
-			h.playing = false
+			h.played = b.from + b.count - 1
 			h.mu.Unlock()
 		}()
 		// the next batch is asked for while this one plays: wait for its request, if there is
@@ -125,8 +124,8 @@ func TestPlayBatches(t *testing.T) {
 	if want := []int64{1, 21, 41, 61, 81}; !equal(h.asked, want) {
 		t.Fatalf("asked %v, not %v", h.asked, want)
 	}
-	if h.askedWhilePlay != 4 {
-		t.Fatalf("%d batches asked while one played, not 4", h.askedWhilePlay)
+	if h.askedEarly != 4 {
+		t.Fatalf("%d batches asked while the one ahead played, not 4", h.askedEarly)
 	}
 
 	// a block that fails stops the play, and no batch is asked after the one being played
