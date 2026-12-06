@@ -75,6 +75,16 @@ func (m *Machine) TakeSignState() *SignState {
 	return s
 }
 
+// Abstain makes the machine sign nothing at its height: it follows the consensus as a node whose
+// key is no validator, and takes no sign state. A node whose stored sign state is of a height above
+// the machine's signed at that height already, and a node that signs at a height below it again may
+// sign a message that conflicts with one it signed before the database went back (design 4.3).
+// NewHeight ends it.
+func (m *Machine) Abstain() {
+	m.validator = false
+	m.signChanged = false
+}
+
 // Restore restarts the machine at its height from the sign state the node stored before it
 // stopped: it takes the messages of the state as its own, restores the lock and the valid value,
 // and starts the round after the round of the state. A state of another height changes nothing.

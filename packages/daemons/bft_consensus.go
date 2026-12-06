@@ -141,6 +141,10 @@ type bftDriver struct {
 	transmit func(bft.Output)
 	// signFile is the file store writes the sign state to, which restore opens
 	signFile *bft.SignFile
+	// signedAhead is the stored sign state of a height above the machine's, after the database
+	// went back below the heights the node signed at: holdSigning keeps the machine from signing
+	// till it reaches that height, and restores the state there
+	signedAhead *bft.SignState
 
 	// evidence is the evidence the driver took, and submit submits one in a transaction
 	evidence bftEvidence
@@ -310,27 +314,54 @@ func signStatePath() string {
 	return filepath.Join(conf.Config.DirPathConf.DataDir, bft.SignStateFile)
 }
 
-// restore restores the sign state the node stored at its height before it stopped (design 4.3):
-// the machine signs nothing that conflicts with it, and the pool resends its votes. The proposals
-// of the state have no blocks and are not resent: the validators took them before the node
-// stored the state, and their blocks are in the proposals of the hashes the network sends
+// restore restores the sign state the node stored before it stopped (design 4.3): the machine
+// signs nothing that conflicts with it, and the pool resends its votes. The proposals of the state
+// have no blocks and are not resent: the validators took them before the node stored the state, and
+// their blocks are in the proposals of the hashes the network sends. A state of a height above the
+// machine's is held: the machine signs nothing below that height (holdSigning).
 func (d *bftDriver) restore() error {
 	f, s, err := bft.OpenSignFile(signStatePath())
 	if err != nil {
 		return fmt.Errorf("the stored sign state: %w", err)
 	}
 	d.signFile = f
-	if s == nil || s.Height != d.m.Height() {
+	if s == nil || s.Height < d.m.Height() {
 		return nil
 	}
-	d.mu.Lock()
-	for _, v := range s.Votes {
-		d.pool.AddVote(v)
+	if s.Height > d.m.Height() {
+		d.logger.WithFields(log.Fields{"type": consts.BlockError, "height": d.m.Height(), "signed_height": s.Height, "signed_round": s.Round}).
+			Warning("the stored sign state is of a height above the chain of this node: the node signs nothing till it reaches that height")
 	}
-	d.mu.Unlock()
-	d.logger.WithFields(log.Fields{"height": s.Height, "round": s.Round}).Info("restored the sign state")
-	d.apply(d.m.Restore(s))
+	d.signedAhead = s
+	d.holdSigning()
 	return nil
+}
+
+// holdSigning keeps the machine from signing at a height below the sign state the node stored, and
+// restores that state at its height. The node stored it at a height it signed at, so a database
+// restored or rolled back below that height takes the node to heights it signed at already: it
+// follows them as a node that is no validator, and writes no sign state over the stored one, till
+// the blocks of the others bring it to the height of the state.
+func (d *bftDriver) holdSigning() {
+	s := d.signedAhead
+	if s == nil {
+		return
+	}
+	switch h := d.m.Height(); {
+	case h < s.Height:
+		d.m.Abstain()
+	case h == s.Height:
+		d.signedAhead = nil
+		d.mu.Lock()
+		for _, v := range s.Votes {
+			d.pool.AddVote(v)
+		}
+		d.mu.Unlock()
+		d.logger.WithFields(log.Fields{"height": s.Height, "round": s.Round}).Info("restored the sign state")
+		d.apply(d.m.Restore(s))
+	default:
+		d.signedAhead = nil
+	}
 }
 
 // syncHeight moves the machine to the height after the last committed block if a block was
@@ -372,6 +403,7 @@ func (d *bftDriver) syncHeight() error {
 	d.mu.Unlock()
 	d.bodies.prune(last)
 	d.newMachine(last+1, set)
+	d.holdSigning()
 	d.pending.moveTo(last+1, set, syspar.GetNodePubKey())
 	d.roundStart = bftRoundStart{}
 	if decided := d.watch.decided(last); !decided.IsZero() && d.hasWork() {

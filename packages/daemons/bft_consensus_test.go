@@ -39,6 +39,9 @@ type signDriver struct {
 	// the app, signApp unless the test sets another
 	restart func() *bft.Machine
 	app     bft.App
+	// at is a new machine of the keys of the validator at a height, and set the validators
+	at  func(height uint64) *bft.Machine
+	set bft.Validators
 }
 
 func newSignDriver(t *testing.T, ctx context.Context, proposer bool) *signDriver {
@@ -63,9 +66,11 @@ func newSignDriver(t *testing.T, ctx context.Context, proposer bool) *signDriver
 	d := &signDriver{bftDriver: &bftDriver{ctx: ctx, logger: logger, networkID: 7, events: make(chan any, bftEvents),
 		bodies: newBftBodies()}, app: signApp{}}
 	d.pool = bft.NewPool(7, 10, 1, set)
-	d.restart = func() *bft.Machine {
-		return bft.NewMachine(bft.DefaultConfig, d.app, keys[self][0], keys[self][1], 7, 1, set)
+	d.at = func(height uint64) *bft.Machine {
+		return bft.NewMachine(bft.DefaultConfig, d.app, keys[self][0], keys[self][1], 7, height, set)
 	}
+	d.restart = func() *bft.Machine { return d.at(1) }
+	d.set = set
 	d.m = d.restart()
 	d.store = func(s *bft.SignState) error {
 		if d.failStore {
@@ -171,5 +176,78 @@ func TestBftDriverStoresBeforeSending(t *testing.T) {
 		if !d.has(o) {
 			t.Fatal("a message sent after the restart is not in the stored state")
 		}
+	}
+}
+
+// A node whose stored sign state is of a height above its chain, as after a restore of its database
+// from an older snapshot, signs nothing below that height: no message, no sign state written over
+// the stored one. At the height of the state it restores the state and signs from the round after.
+func TestBftDriverHoldsSigningBelowTheStoredHeight(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	d := newSignDriver(t, ctx, true)
+	// the state the validator stored at height 3: a prevote of round 0
+	m3 := d.at(3)
+	m3.Start()
+	m3.OnTimeout(bft.Timeout{Height: 3, Round: 0, Step: bft.StepPropose})
+	ahead := m3.TakeSignState()
+	if ahead == nil || len(ahead.Votes) == 0 {
+		t.Fatal("no sign state at height 3")
+	}
+	ahead, err := bft.UnmarshalSignState(ahead.Marshal())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	d.signedAhead = ahead
+	for h := uint64(1); h < 3; h++ {
+		if h > 1 {
+			d.m.NewHeight(h, d.set)
+		}
+		d.holdSigning()
+		d.apply(d.m.Start())
+		for r := uint32(0); r < 3; r++ {
+			d.apply(d.m.OnTimeout(bft.Timeout{Height: h, Round: r, Step: bft.StepPropose}))
+			d.apply(d.m.OnTimeout(bft.Timeout{Height: h, Round: r, Step: bft.StepPrevote}))
+			d.apply(d.m.OnTimeout(bft.Timeout{Height: h, Round: r, Step: bft.StepPrecommit}))
+		}
+		if len(d.sent) != 0 || d.stored != nil || len(d.unsent) != 0 {
+			t.Fatalf("height %d below the stored state: %d messages sent, %d held, state stored %v", h, len(d.sent), len(d.unsent), d.stored != nil)
+		}
+		if d.signedAhead == nil {
+			t.Fatalf("height %d: the stored state is no longer held", h)
+		}
+	}
+
+	d.pool = bft.NewPool(7, 10, 3, d.set)
+	d.m.NewHeight(3, d.set)
+	d.holdSigning()
+	if d.signedAhead != nil {
+		t.Fatal("the state is held at its height")
+	}
+	if d.m.Round() <= ahead.Round {
+		t.Fatalf("the restore at height 3 is at round %d, the node signed in round %d", d.m.Round(), ahead.Round)
+	}
+	if msgs := d.pool.Messages(3); len(msgs) < len(ahead.Votes) {
+		t.Fatalf("the pool resends %d messages, the state has %d votes", len(msgs), len(ahead.Votes))
+	}
+	d.apply(d.m.OnTimeout(bft.Timeout{Height: 3, Round: d.m.Round(), Step: bft.StepPropose}))
+	if len(d.sent) == 0 {
+		t.Fatal("the node signs nothing at the height of the stored state")
+	}
+	for _, o := range d.sent {
+		if o.Vote != nil && (o.Vote.Height != 3 || o.Vote.Round <= ahead.Round) || o.Proposal != nil && o.Proposal.Round <= ahead.Round {
+			t.Fatal("a message of a round the node signed in at height 3")
+		}
+	}
+
+	// a stored state of a height below the machine's holds nothing
+	d = newSignDriver(t, ctx, true)
+	d.m.NewHeight(4, d.set)
+	d.signedAhead = ahead
+	d.holdSigning()
+	if d.signedAhead != nil {
+		t.Fatal("a state below the height is held")
 	}
 }
