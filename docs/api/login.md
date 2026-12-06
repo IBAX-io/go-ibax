@@ -73,8 +73,10 @@ The node checks, in this order:
 4. The signature, with the chain's public key of the account when it has one, otherwise with
    `pubkey`. The algorithm comes from that key: a registered key must still sign, `pubkey` must
    still register. The session is of the key that verified the signature.
-5. The account: a deleted key is refused; a key the ecosystem does not know gets `E_NEWUSER`, or
-   `E_ECONOTOPEN` when the ecosystem takes no new members (`free_membership`).
+5. The account: a deleted key is refused. In ecosystem 1 a key without a registered public key gets
+   `E_NEWUSER`: it sends `@1NewUser` signed with it, then logs in again. Another ecosystem takes its
+   members through its admission only: a key it has no row of gets `E_NOTMEMBER`, and a member
+   whose row has no public key signs in with `pubkey`.
 6. `role_id`, when given: the account must be a member of the role.
 
 The answer:
@@ -133,8 +135,8 @@ an error with the JSON-RPC code below and the same code in `data.error`.
 | `E_DIFKEY`       | 400  | -32010   | `key_id` is not the address of the public key           |
 | `E_KEYALGO`      | 400  | -32010   | no account key, or its algorithm no longer signs or registers; the message names the algorithm and the day |
 | `E_SIGNATURE`    | 400  | -32010   | the signature does not verify                            |
-| `E_NEWUSER`      | 401  | -32014   | the key is not registered in the ecosystem               |
-| `E_ECONOTOPEN`   | 401  | -32014   | the ecosystem takes no new members                       |
+| `E_NEWUSER`      | 401  | -32014   | the key is not registered in ecosystem 1                 |
+| `E_NOTMEMBER`    | 403  | -32014   | the key is not a member of the ecosystem (not 1)         |
 | `E_DELETEDKEY`   | 403  | -32014   | the key is deleted                                       |
 | `E_CHECKROLE`    | 403  | -32014   | the account is not a member of `role_id`                 |
 | `E_KEYNOTFOUND`  | 404  | -32012   | guest login in an ecosystem without the guest account    |

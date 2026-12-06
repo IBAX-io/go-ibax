@@ -54,7 +54,8 @@ func ErrKeyAlgorithm(msg string) *Error {
 	return &Error{Code: "E_KEYALGO", Msg: msg, Status: http.StatusBadRequest}
 }
 
-// ErrEcoNotOpen refuses a new key in an ecosystem that does not take new members
-func ErrEcoNotOpen(ecosystem int64) *Error {
-	return &Error{Code: "E_ECONOTOPEN", Msg: fmt.Sprintf("The ecosystem (%d) is not open and cannot be registered address", ecosystem), Status: http.StatusUnauthorized}
+// ErrNotMember refuses a key that an ecosystem other than 1 has no row of: the ecosystem takes its
+// members through its admission
+func ErrNotMember(ecosystem int64) *Error {
+	return &Error{Code: "E_NOTMEMBER", Msg: fmt.Sprintf("The key is not a member of ecosystem %d: it joins through the admission of the ecosystem", ecosystem), Status: http.StatusForbidden}
 }

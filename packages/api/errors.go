@@ -57,7 +57,6 @@ var (
 	errCheckRole         = errType{"E_CHECKROLE", "Access denied", http.StatusForbidden}
 	errNewUser           = errType{"E_NEWUSER", "The block packing in progress, please wait", http.StatusUnauthorized}
 	errUTXOPaging        = errType{"E_UTXOPAGING", "Paging is wrong: before %d, limit %d", http.StatusBadRequest}
-	errEcoNotOpen        = errType{"E_ECONOTOPEN", "The ecosystem (%d) is not open and cannot be registered address", http.StatusUnauthorized}
 )
 
 type errType struct {

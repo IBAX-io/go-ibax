@@ -151,8 +151,8 @@ func Login(req Request, logger *log.Entry) (*Result, error) {
 }
 
 // signIn checks the signature of a login, and finds the account it signs in to. The key that
-// signs is the registered one; a key the ecosystem does not know signs with the key it sends,
-// which must be of an algorithm still registered: it is told to register with @1NewUser.
+// signs is the registered one; a key without one signs with the key it sends, which must be of an
+// algorithm still registered. member decides whether the account signs in.
 func signIn(req Request, logger *log.Entry) (int64, *sqldb.Key, error) {
 	var wallet int64
 	switch {
@@ -204,29 +204,28 @@ func signIn(req Request, logger *log.Entry) (int64, *sqldb.Key, error) {
 		return 0, nil, ErrDiffKey
 	}
 
-	if len(registered) > 0 {
-		if account.Deleted == 1 {
-			return 0, nil, ErrDeletedKey
-		}
-		return wallet, account, nil
+	if err := member(req.Ecosystem, found, len(registered) > 0, account.Deleted == 1); err != nil {
+		return 0, nil, err
 	}
-	if req.Ecosystem != 1 {
-		open, err := freeMembership(req.Ecosystem)
-		if err != nil {
-			return 0, nil, err
-		}
-		if !open {
-			return 0, nil, ErrEcoNotOpen(req.Ecosystem)
-		}
-	}
-	return 0, nil, ErrNewUser
+	return wallet, account, nil
 }
 
-func freeMembership(ecosystem int64) (bool, error) {
-	param := &sqldb.StateParameter{}
-	param.SetTablePrefix(converter.Int64ToStr(ecosystem))
-	found, err := param.Get(nil, "free_membership")
-	return found && converter.StrToInt64(param.Value) == 1, err
+// member decides a login whose signature verified, by the row of the key in the ecosystem. The
+// row makes the account a member: a deleted one is refused. In ecosystem 1 a key without a
+// registered public key registers it first with @1NewUser (E_NEWUSER). Another ecosystem takes its
+// members through its admission only: a key it has no row of is not a member (E_NOTMEMBER), and a
+// member whose row has no public key (copied from an ecosystem 1 row that had none) signs with
+// the key it sends, as its transactions do.
+func member(ecosystem int64, found, registered, deleted bool) error {
+	switch {
+	case found && deleted:
+		return ErrDeletedKey
+	case ecosystem == consts.DefaultTokenEcosystem && !registered:
+		return ErrNewUser
+	case !found:
+		return ErrNotMember(ecosystem)
+	}
+	return nil
 }
 
 func session(req Request, wallet int64, account *sqldb.Key) (*Result, error) {
